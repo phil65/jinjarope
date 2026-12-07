@@ -1,7 +1,5 @@
 import pathlib
-from typing import TYPE_CHECKING
-
-import jinja2
+from typing import TYPE_CHECKING, Any
 
 from jinjarope import loaders as loaders_, utils
 
@@ -10,7 +8,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-class RewriteLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
+class RewriteLoader(loaders_.BaseLoader):
     """A loader which modifies templates based on a callable.
 
     Can get chained like a PrefixLoader.
@@ -20,7 +18,7 @@ class RewriteLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
 
     ID = "rewrite"
 
-    def __init__(self, loader: jinja2.BaseLoader, rewrite_fn: Callable[[str, str], str]) -> None:
+    def __init__(self, loader: loaders_.BaseLoader, rewrite_fn: Callable[[str, str], str]) -> None:
         """Instanciate the RewriteLoader.
 
         Args:
@@ -45,7 +43,7 @@ class RewriteLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
 
     def get_source(
         self,
-        environment: jinja2.Environment,
+        environment: Any,
         template: str,
     ) -> tuple[str, str, Callable[[], bool] | None]:
         src: str | None

@@ -2,7 +2,6 @@
 
 from typing import Any
 
-import jinja2
 import pytest
 
 import jinjarope
@@ -11,8 +10,6 @@ from jinjarope import engine
 
 @pytest.fixture(params=engine.ENGINES)
 def engine_name(request: pytest.FixtureRequest) -> str:
-    if request.param == "minijinja":
-        pytest.importorskip("minijinja")
     return request.param
 
 
@@ -27,7 +24,7 @@ def test_implements_protocol(env: jinjarope.TemplateEngine, engine_name: str):
     assert jinjarope.get_engine_class(engine_name) is type(env)
 
 
-def test_default_engine_is_jinja2():
+def test_default_engine_is_minijinja():
     assert jinjarope.get_engine_class() is jinjarope.Environment
     assert jinjarope.get_engine_class(None) is jinjarope.Environment
 
@@ -66,11 +63,11 @@ def test_callable_globals_are_values(env: jinjarope.TemplateEngine):
 
 
 def test_pass_arguments(env: jinjarope.TemplateEngine):
-    @jinja2.pass_context
+    @jinjarope.pass_context
     def ctx_filter(ctx: Any, value: str) -> str:
         return f"{value}:{ctx.get('page')}:{ctx['x']}:{ctx.get('missing', 'default')}"
 
-    @jinja2.pass_environment
+    @jinjarope.pass_environment
     def env_filter(environment: Any, value: str) -> bool:
         return environment is env
 
@@ -87,6 +84,23 @@ def test_jinja2_builtins_available(env: jinjarope.TemplateEngine):
     assert env.render_string("{{ 'aaa bbb' | wordwrap(3) }}") == "aaa\nbbb"
     assert env.render_string("{{ 'abcdefghij' | truncate(5, leeway=0) }}") == "ab..."
     assert env.render_string("{{ 'a b c' | wordcount }}") == "3"
+    assert env.render_string("{{ [1, 2, 3] | batch(2, 0) }}") == "[[1, 2], [3, 0]]"
+    assert env.render_string("{{ 1500 | filesizeformat }}") == "1.5 kB"
+    assert env.render_string("{{ 1024 | filesizeformat(true) }}") == "1.0 KiB"
+    assert env.render_string("{{ {'a': 1, 'b': none} | xmlattr }}") == ' a="1"'
+    assert env.render_string("{{ 'see https://example.com' | urlize }}") == (
+        'see <a href="https://example.com">https://example.com</a>'
+    )
+    assert env.render_string("{{ '<x>' | safe | forceescape }}") == "&lt;x&gt;"
+    assert env.render_string("{{ [1, 2] | random }}") in {"1", "2"}
+    assert (
+        env.render_string(
+            "{% set c = cycler('a', 'b') %}{{ c.next() }}{{ c.next() }}{{ c.next() }}"
+        )
+        == "aba"
+    )
+    assert env.render_string("{% set j = joiner(',') %}{{ j() }}1{{ j() }}2") == "1,2"
+    assert "<p>" in env.render_string("{{ lipsum(1, true, 3, 5) }}")
     assert env.render_string("{{ len is callable }}", len=len) == "True"
     loop = "{% for i in [1, 2, 3] %}{% if i == 2 %}{% break %}{% endif %}{{ i }}{% endfor %}"
     assert env.render_string(loop) == "1"
@@ -171,7 +185,6 @@ def test_render_string_filter(env: jinjarope.TemplateEngine):
 
 def test_minijinja_lazy_callables_stay_lazy():
     """Registering a callable object must not touch its attributes (lazy imports)."""
-    pytest.importorskip("minijinja")
     touched: list[str] = []
 
     class Proxy:
@@ -182,7 +195,7 @@ def test_minijinja_lazy_callables_stay_lazy():
             touched.append(name)
             raise AttributeError(name)
 
-    env = jinjarope.MiniJinjaEnvironment()
+    env = jinjarope.Environment()
     env.filters["proxy"] = Proxy()
     env.globals["proxy_fn"] = Proxy()
     env.render_string("")
@@ -191,18 +204,15 @@ def test_minijinja_lazy_callables_stay_lazy():
 
 
 def test_minijinja_unsupported_options():
-    pytest.importorskip("minijinja")
-    with pytest.raises(ValueError, match="synchronously"):
-        jinjarope.MiniJinjaEnvironment(enable_async=True)
-    with pytest.raises(ValueError, match="extension"):
-        jinjarope.MiniJinjaEnvironment(extensions=["jinja2.ext.i18n"])
-    env = jinjarope.MiniJinjaEnvironment(extensions=["jinja2.ext.loopcontrols"])
+    env = jinjarope.Environment()
     with pytest.raises(ValueError, match="not supported"):
-        env.set_undefined("keep")
+        env.set_undefined("keep")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="newline_sequence"):
+        jinjarope.Environment(newline_sequence="\r\n")
 
 
 def test_minijinja_extract_block():
-    from jinjarope.minijinjaenv import extract_block
+    from jinjarope.environment import extract_block
 
     source = (
         "{% block a %}1{%- block b -%}2{% endblock %}3{% endblock a %}{% block c %}4{% endblock %}"

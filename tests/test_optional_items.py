@@ -61,7 +61,7 @@ def test_lazy_callable_forwards_attributes(tmp_path, monkeypatch):
     import jinjarope
 
     (tmp_path / "ctx_filters.py").write_text(
-        "import jinja2\n\n@jinja2.pass_context\ndef who(ctx, value):\n"
+        "import jinjarope\n\n@jinjarope.pass_context\ndef who(ctx, value):\n"
         "    return f\"{value}:{ctx['name']}\"\n"
     )
     monkeypatch.syspath_prepend(str(tmp_path))

@@ -1,150 +1,277 @@
+"""minijinja-backed Environment for jinjarope.
+
+`Environment` renders with [minijinja](https://github.com/mitsuhiko/minijinja)
+(Rust) and implements `jinjarope.engine.TemplateEngine`: filters / tests / globals
+(including `pass_context` / `pass_environment` / `pass_eval_context` callables),
+jinjarope loaders, JinjaFiles and plugin entry points.
+"""
+
+import enum
 import logging
 import pathlib
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
-import weakref
+import re
+import threading
+import types
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-import jinja2
-from jinja2.defaults import (
-    BLOCK_END_STRING,
-    BLOCK_START_STRING,
-    COMMENT_END_STRING,
-    COMMENT_START_STRING,
-    KEEP_TRAILING_NEWLINE,
-    LINE_COMMENT_PREFIX,
-    LINE_STATEMENT_PREFIX,
-    LSTRIP_BLOCKS,
-    NEWLINE_SEQUENCE,
-    VARIABLE_END_STRING,
-    VARIABLE_START_STRING,
-)
-from jinja2.exceptions import TemplateSyntaxError
-import jinja2.nodes
+import minijinja
 
-from jinjarope import (
-    engine,
-    envbase,
-    envconfig,
-    envglobals,
-    loaders,
-    undefined as undefined_,
-    utils,
-)
+from jinjarope import compat, engine, envbase, envconfig, loaders, undefined as undefined_, utils
+from jinjarope.engine import BlockNotFoundError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, MutableMapping, Sequence
+    from collections.abc import Callable
     import os
-    from types import CodeType
-
-    from jinja2.ext import Extension
 
 
 logger = logging.getLogger(__name__)
 
+_SYNTAX_ATTRS = (
+    "block_start_string",
+    "block_end_string",
+    "variable_start_string",
+    "variable_end_string",
+    "comment_start_string",
+    "comment_end_string",
+    "line_statement_prefix",
+    "line_comment_prefix",
+    "trim_blocks",
+    "lstrip_blocks",
+    "keep_trailing_newline",
+)
 
-class Context(jinja2.runtime.Context):
+_PLAIN_CALLABLES = (
+    types.FunctionType,
+    types.BuiltinFunctionType,
+    types.MethodType,
+    types.BuiltinMethodType,
+)
+
+# The name minijinja gives template strings.
+_STRING_NAME = "<string>"
+
+
+class _PassArg(enum.Enum):
+    NONE = enum.auto()
+    CONTEXT = enum.auto()
+    EVAL_CONTEXT = enum.auto()
+    ENVIRONMENT = enum.auto()
+
+
+def _get_pass_arg(fn: Any) -> _PassArg:
+    """Return which pass argument (`pass_context` & co.) a callable wants."""
+    match getattr(fn, "jinja_pass_arg", None):
+        case None:
+            return _PassArg.NONE
+        case arg:
+            return _PassArg[arg.name.upper()]
+
+
+class StateContext:
+    """Context object passed to `pass_context` callables.
+
+    Provides `name`, `environment`, `eval_ctx`, `get()`, `resolve()`, `[]`, `in`.
+    Lookups see template variables, render variables and globals. minijinja's lookup
+    returns `None` for undefined names, so a variable set to `None` counts as missing.
+    """
+
+    __slots__ = ("_state", "environment")
+
+    def __init__(self, state: Any, environment: Environment) -> None:
+        self._state = state
+        self.environment = environment
+
     def __repr__(self) -> str:
         return "Context()"
 
+    @property
+    def name(self) -> str | None:
+        """Name of the rendered template (`None` for template strings)."""
+        name = self._state.name
+        return None if name == _STRING_NAME else name
 
-class Environment(envbase.EnvironmentBase, jinja2.Environment):
-    """An enhanced Jinja environment.
+    @property
+    def eval_ctx(self) -> EvalContext:
+        return EvalContext(self.environment)
 
-    This class extends the Jinja2 environment with functionality for
-    loading Jinja files, managing undefined variables, and providing
-    helper functions for rendering templates.
+    def get(self, key: str, default: Any = None) -> Any:
+        value = self._state.lookup(key)
+        return default if value is None else value
+
+    def resolve(self, key: str) -> Any:
+        return self._state.lookup(key)
+
+    def __getitem__(self, key: str) -> Any:
+        value = self._state.lookup(key)
+        if value is None:
+            raise KeyError(key)
+        return value
+
+    def __contains__(self, key: str) -> bool:
+        return self._state.lookup(key) is not None
+
+
+class EvalContext:
+    """Eval context object passed to `pass_eval_context` callables."""
+
+    __slots__ = ("environment",)
+    autoescape = False
+    volatile = False
+
+    def __init__(self, environment: Environment) -> None:
+        self.environment = environment
+
+
+class Template:
+    """Lightweight handle for a loaded template or compiled template string."""
+
+    __slots__ = ("env", "name", "source")
+
+    def __init__(
+        self,
+        env: Environment,
+        *,
+        name: str | None = None,
+        source: str | None = None,
+    ) -> None:
+        self.env = env
+        self.name = name
+        self.source = source
+
+    def render(self, variables: dict[str, Any] | None = None, /, **kwargs: Any) -> str:
+        """Render the template with the given variables."""
+        if self.name is not None:
+            return self.env.render_template(self.name, variables, **kwargs)
+        assert self.source is not None
+        return self.env.render_string(self.source, variables, **kwargs)
+
+    def __repr__(self) -> str:
+        return utils.get_repr(self, name=self.name)
+
+
+class _PassArgAdapter:
+    """Callable for minijinja which passes the requested context/environment argument.
+
+    The kind of pass argument is looked up on the first call, so lazy filters
+    (`jinjafile.LazyCallable`) don't get imported when they are registered.
     """
 
-    engine_name: ClassVar[str] = "jinja2"
-    # jinja2 leaves these unannotated, so checkers infer them from the defaults.
-    filters: dict[str, Callable[..., Any]]
-    tests: dict[str, Callable[..., bool]]
-    globals: dict[str, Any]
+    __slots__ = ("_env", "_kind", "fn")
+    __minijinja_pass_state__ = True
+
+    def __init__(self, fn: Callable[..., Any], env: Environment) -> None:
+        self.fn = fn
+        self._env = env
+        self._kind: _PassArg | None = None
+
+    def __call__(self, state: Any, /, *args: Any, **kwargs: Any) -> Any:
+        if (kind := self._kind) is None:
+            kind = self._kind = _get_pass_arg(self.fn)
+        match kind:
+            case _PassArg.NONE:
+                return self.fn(*args, **kwargs)
+            case _PassArg.ENVIRONMENT:
+                return self.fn(self._env, *args, **kwargs)
+            case _PassArg.CONTEXT:
+                return self.fn(StateContext(state, self._env), *args, **kwargs)
+            case _PassArg.EVAL_CONTEXT:
+                return self.fn(EvalContext(self._env), *args, **kwargs)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.fn!r})"
+
+
+class _Registry:
+    """Pushes one namespace (filters, tests or globals) to the minijinja environment.
+
+    The Python dict is the source of truth; before a render, changed entries get
+    (re-)registered and removed ones unregistered (compared by identity).
+    """
+
+    __slots__ = ("_adapt", "_add", "_pushed", "_remove", "callables")
+
+    def __init__(
+        self,
+        add: Callable[[str, Any], None],
+        remove: Callable[[str], None],
+        adapt: Callable[[Any], Any],
+    ) -> None:
+        self._add = add
+        self._remove = remove
+        self._adapt = adapt
+        self._pushed: dict[str, Any] = {}
+        self.callables: dict[str, Any] = {}
+        """Registered callables by name (what minijinja got: adapted if needed)."""
+
+    def sync(self, current: dict[str, Any]) -> bool:
+        """Push changes, return whether there were any."""
+        pushed = self._pushed
+        changed = False
+        for name, value in current.items():
+            if pushed.get(name, pushed) is not value:
+                adapted = self._adapt(value)
+                self._add(name, adapted)
+                pushed[name] = value
+                if callable(value):
+                    self.callables[name] = adapted
+                else:
+                    self.callables.pop(name, None)
+                changed = True
+        if len(pushed) > len(current):
+            for name in [k for k in pushed if k not in current]:
+                self._remove(name)
+                del pushed[name]
+                self.callables.pop(name, None)
+            changed = True
+        return changed
+
+
+class Environment(envbase.EnvironmentBase):
+    """A jinjarope template environment powered by minijinja."""
+
+    engine_name: ClassVar[str] = "minijinja"
 
     def __init__(
         self,
         *,
-        undefined: undefined_.UndefinedStr | type[jinja2.Undefined] = "strict",
+        undefined: undefined_.UndefinedStr = "strict",
         trim_blocks: bool = True,
-        cache_size: int = -1,
         auto_reload: bool = False,
         loader: (
-            jinja2.BaseLoader
-            | list[jinja2.BaseLoader]
+            loaders.BaseLoader
+            | list[loaders.BaseLoader]
             | dict[str, Any]
             | list[dict[str, Any]]
             | None
         ) = None,
-        block_start_string: str = BLOCK_START_STRING,
-        block_end_string: str = BLOCK_END_STRING,
-        variable_start_string: str = VARIABLE_START_STRING,
-        variable_end_string: str = VARIABLE_END_STRING,
-        comment_start_string: str = COMMENT_START_STRING,
-        comment_end_string: str = COMMENT_END_STRING,
-        line_statement_prefix: str | None = LINE_STATEMENT_PREFIX,
-        line_comment_prefix: str | None = LINE_COMMENT_PREFIX,
-        lstrip_blocks: bool = LSTRIP_BLOCKS,
-        newline_sequence: Literal["\n", "\r\n", "\r"] = NEWLINE_SEQUENCE,
-        keep_trailing_newline: bool = KEEP_TRAILING_NEWLINE,
-        extensions: Sequence[str | type[Extension]] = (),
-        optimized: bool = True,
+        block_start_string: str = "{%",
+        block_end_string: str = "%}",
+        variable_start_string: str = "{{",
+        variable_end_string: str = "}}",
+        comment_start_string: str = "{#",
+        comment_end_string: str = "#}",
+        line_statement_prefix: str | None = None,
+        line_comment_prefix: str | None = None,
+        lstrip_blocks: bool = False,
+        newline_sequence: Literal["\n", "\r\n", "\r"] = "\n",
+        keep_trailing_newline: bool = False,
         finalize: Callable[..., Any] | None = None,
         autoescape: bool | Callable[[str | None], bool] = False,
-        bytecode_cache: jinja2.BytecodeCache | None = None,
-        enable_async: bool = False,
     ) -> None:
-        """Initialize an enhanced Jinja environment with custom settings.
-
-        Args:
-            undefined: How undefined variables are handled ("strict", "lenient", etc.)
-            trim_blocks: Strip first newline after a block
-            cache_size: Size of the template cache (-1 for no limit)
-            auto_reload: Automatically reload changed templates
-            loader: Template loader or configuration
-            block_start_string: String denoting start of block
-            block_end_string: String denoting end of block
-            variable_start_string: String denoting start of variable
-            variable_end_string: String denoting end of variable
-            comment_start_string: String denoting start of comment
-            comment_end_string: String denoting end of comment
-            line_statement_prefix: Prefix for line statements
-            line_comment_prefix: Prefix for line comments
-            lstrip_blocks: Strip whitespace before blocks
-            newline_sequence: Sequence to use for newlines
-            keep_trailing_newline: Preserve trailing newline when rendering
-            extensions: Jinja2 extensions to load
-            optimized: Enable template optimization
-            finalize: Function to post-process variables
-            autoescape: Auto-escaping behavior
-            bytecode_cache: Cache for the bytecode
-            enable_async: Enable async template execution
-
-        Note:
-            This environment differs from standard Jinja2 by:
-            - Using strict undefined behavior by default
-            - Setting trim_blocks to True by default
-            - Disabling automatic cache cleanup (cache_size = -1)
-            - Adding additional filters and functions
-            - Enabling loop controls and do extension by default
-        """
-        self.cache_code = True
-        self.context_class = Context
-
-        if isinstance(undefined, str):
-            undefined = undefined_.UNDEFINED_BEHAVIOR[undefined]
-
+        """Create a jinjarope Environment backed by minijinja."""
         if isinstance(loader, dict | list):
             loader = loaders.from_json(loader)
-
+        self.filters: dict[str, Callable[..., Any]] = dict(compat.COMPAT_FILTERS)
+        self.tests: dict[str, Callable[..., bool]] = dict(compat.COMPAT_TESTS)
+        self.globals: dict[str, Any] = dict(compat.COMPAT_GLOBALS)
         self._extra_files: set[str] = set()
         self._extra_paths: set[str] = set()
-
-        super().__init__(
-            undefined=undefined,
+        self._lock = threading.Lock()
+        self._native = minijinja.Environment(
             trim_blocks=trim_blocks,
-            cache_size=cache_size,
-            auto_reload=auto_reload,
-            loader=loader,
+            lstrip_blocks=lstrip_blocks,
+            keep_trailing_newline=keep_trailing_newline,
             block_start_string=block_start_string,
             block_end_string=block_end_string,
             variable_start_string=variable_start_string,
@@ -153,204 +280,173 @@ class Environment(envbase.EnvironmentBase, jinja2.Environment):
             comment_end_string=comment_end_string,
             line_statement_prefix=line_statement_prefix,
             line_comment_prefix=line_comment_prefix,
-            lstrip_blocks=lstrip_blocks,
-            newline_sequence=newline_sequence,
-            keep_trailing_newline=keep_trailing_newline,
-            extensions=extensions,
-            optimized=optimized,
-            finalize=finalize,
-            autoescape=autoescape,
-            bytecode_cache=bytecode_cache,
-            enable_async=enable_async,
+            reload_before_render=auto_reload,
         )
+        self._native.loader = self._load_source
+        if finalize is not None:
+            self._native.finalizer = finalize
+        if autoescape:
+            self._native.auto_escape_callback = (
+                autoescape if callable(autoescape) else (lambda _name: True)
+            )
+        self.newline_sequence = newline_sequence
+        self._check_newline_sequence(newline_sequence)
+        self._loader: loaders.BaseLoader | None = loader
+        self._undefined: undefined_.UndefinedStr = "strict"
+        native = self._native
+        self._registries = (
+            (self.filters, _Registry(native.add_filter, native.remove_filter, self._adapt)),
+            (self.tests, _Registry(native.add_test, native.remove_test, self._adapt)),
+            (self.globals, _Registry(native.add_global, native.remove_global, self._adapt)),
+        )
+        self.set_undefined(undefined)
         self._install_defaults()
-        self.template_cache: weakref.WeakValueDictionary[
-            str | jinja2.nodes.Template,
-            CodeType | str | None,
-        ] = weakref.WeakValueDictionary()
-        self.add_extension("jinja2.ext.loopcontrols")
-        self.add_extension("jinja2.ext.do")
 
     def __repr__(self) -> str:
         cfg = self.get_config()
-        return utils.get_repr(self, **utils.get_dataclass_nondefault_values(cfg))
+        values = utils.get_dataclass_nondefault_values(cfg)
+        values.pop("engine", None)
+        return utils.get_repr(self, **values)
+
+    def __getattr__(self, name: str) -> Any:
+        # syntax / whitespace settings live on the minijinja environment
+        if name in _SYNTAX_ATTRS:
+            return getattr(self._native, name)
+        msg = f"{type(self).__name__!r} object has no attribute {name!r}"
+        raise AttributeError(msg)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in _SYNTAX_ATTRS:
+            setattr(self._native, name, value)
+        else:
+            super().__setattr__(name, value)
 
     def __contains__(self, template: str | os.PathLike[str]) -> bool:
-        """Check whether given template path exists.
+        """Check whether the loader knows given template."""
+        if self.loader is None:
+            return False
+        return pathlib.Path(template).as_posix() in self.loader.list_templates()
 
-        Args:
-            template: The template path to check
-
-        Returns:
-            True if the template exists, False otherwise.
-        """
-        return pathlib.Path(template).as_posix() in self.list_templates()
-
-    def __getitem__(self, val: str) -> jinja2.Template:
-        """Return a template by path.
-
-        Args:
-            val: The template path
-
-        Returns:
-            The template object for the given path.
-        """
+    def __getitem__(self, val: str) -> Template:
+        """Return a template handle by name."""
         return self.get_template(val)
 
-    def install_translations(self, locale: str, dirs: Sequence[str | os.PathLike[str]]) -> None:
-        """Install translations for the environment.
+    @property
+    def auto_reload(self) -> bool:
+        """Whether templates are reloaded before rendering."""
+        return bool(self._native.reload_before_render)
 
-        This function installs translations for the given locale
-        using the provided directory paths. It uses the
-        `jinjarope.localization` module to manage translations.
+    @auto_reload.setter
+    def auto_reload(self, value: bool) -> None:
+        self._native.reload_before_render = value
 
-        Args:
-            locale: The locale to install translations for
-            dirs: A sequence of directory paths containing translation files
-        """
-        from jinjarope import localization
+    @property
+    def loader(self) -> loaders.BaseLoader | None:
+        """The template loader."""
+        return self._loader
 
-        localization.install_translations(self, locale, dirs)
+    @loader.setter
+    def loader(self, value: loaders.BaseLoader | None) -> None:
+        self._loader = value
+        self._loader_changed()
 
-    def _apply_envconfig(self, cfg: envconfig.EnvConfig) -> None:
-        self.block_start_string = cfg.block_start_string
-        self.block_end_string = cfg.block_end_string
-        self.variable_start_string = cfg.variable_start_string
-        self.variable_end_string = cfg.variable_end_string
-        self.comment_start_string = cfg.comment_start_string
-        self.comment_end_string = cfg.comment_end_string
-        self.line_statement_prefix = cfg.line_statement_prefix
-        self.line_comment_prefix = cfg.line_comment_prefix
-        self.trim_blocks = cfg.trim_blocks
-        self.lstrip_blocks = cfg.lstrip_blocks
-        self.newline_sequence = cfg.newline_sequence
-        self.keep_trailing_newline = cfg.keep_trailing_newline
-        for ext in cfg.extensions or []:
-            self.add_extension(ext)
+    @property
+    def undefined(self) -> undefined_.UndefinedStr:
+        """The jinjarope undefined mode (`strict`, `silent`, `lax`)."""
+        return self._undefined
 
-    def _loader_changed(self) -> None:
-        # Jinja2 caches templates per loader object: drop them after an in-place change
-        if self.cache is not None:
-            self.cache.clear()
+    @property
+    def undefined_behavior(self) -> undefined_.MiniJinjaUndefined:
+        """The undefined behaviour of minijinja (`strict`, `lenient`, `chainable`)."""
+        return self._native.undefined_behavior  # type: ignore[return-value]
 
-    def set_undefined(self, value: undefined_.UndefinedStr | type[jinja2.Undefined]) -> None:
+    def set_undefined(self, value: undefined_.UndefinedStr) -> None:
         """Set the undefined behaviour for the environment.
 
         Args:
-            value: The new undefined behaviour
+            value: `strict`, `silent` (minijinja: lenient) or `lax` (chainable)
+
+        Raises:
+            ValueError: Unsupported undefined mode
         """
-        new = undefined_.UNDEFINED_BEHAVIOR[value] if isinstance(value, str) else value
-        self.undefined = new
+        behavior = undefined_.UNDEFINED_BEHAVIOR.get(value)
+        if behavior is None:
+            msg = f"Undefined behaviour {value!r} is not supported by minijinja"
+            raise ValueError(msg)
+        self._undefined = value
+        self._native.undefined_behavior = behavior
 
-    @overload
-    def compile(
-        self,
-        source: str | jinja2.nodes.Template,
-        name: str | None = None,
-        filename: str | None = None,
-        raw: Literal[False] = False,
-        defer_init: bool = False,
-    ) -> CodeType: ...
+    def _check_newline_sequence(self, value: str) -> None:
+        if value != "\n":
+            msg = f"newline_sequence {value!r} is not supported by minijinja (only '\\n')"
+            raise ValueError(msg)
 
-    @overload
-    def compile(
-        self,
-        source: str | jinja2.nodes.Template,
-        name: str | None = None,
-        filename: str | None = None,
-        raw: Literal[True] = ...,
-        defer_init: bool = False,
-    ) -> str: ...
+    def _apply_envconfig(self, cfg: envconfig.EnvConfig) -> None:
+        for attr in _SYNTAX_ATTRS:
+            setattr(self._native, attr, getattr(cfg, attr))
+        self._check_newline_sequence(cfg.newline_sequence)
+        self.set_undefined(cfg.undefined)
 
-    def compile(
-        self,
-        source: str | jinja2.nodes.Template,
-        name: str | None = None,
-        filename: str | None = None,
-        raw: bool = False,
-        defer_init: bool = False,
-    ) -> CodeType | str:
-        """Compile the template.
+    def _adapt(self, value: Any) -> Any:
+        """Return what minijinja gets registered for a filter / test / global."""
+        if isinstance(value, _PLAIN_CALLABLES):
+            # cheap and safe to inspect now
+            if getattr(value, "jinja_pass_arg", None) is None:
+                return value
+            return _PassArgAdapter(value, self)
+        if callable(value) and not isinstance(value, type):
+            # Other callables (lazy filters, proxies of plugins, partials) may import
+            # their target on attribute access: look at them on the first call.
+            return _PassArgAdapter(value, self)
+        return value
 
-        This function compiles the given template source. If any of the
-        keyword arguments are set to a non-default value, the compiled code
-        is not cached. Otherwise, the compilation result is cached using the
-        ``source`` as key. This behavior can be overwritten by setting
-        ``self.cache_code`` to ``False``.
+    def _load_source(self, name: str) -> str | None:
+        """Minijinja loader callback: ask the jinjarope loader."""
+        if self._loader is None:
+            return None
+        try:
+            return self._loader.get_source(self, name)[0]
+        except engine.TemplateNotFoundError:
+            return None
 
-        !!! info "Changes from Jinja2"
-            The default behavior of the ``compile`` method has been modified
-            to cache the compiled code unless any keyword arguments are
-            provided.
+    def _sync(self) -> dict[str, Any]:
+        """Push changed filters / tests / globals to minijinja (before each render).
 
-        Args:
-            source: The template source
-            name: The name of the template
-            filename: The filename of the template
-            raw: Whether to compile the template as raw
-            defer_init: Whether to defer initialization
-
-        Returns:
-            The compiled template code.
+        Returns the render context for the globals: minijinja turns callable globals into
+        functions which can be called, but are no values (`{{ zip | list_baseclasses }}`
+        would get a string), so they get passed as render variables as well.
         """
-        if (
-            not self.cache_code
-            or name is not None
-            or filename is not None
-            or raw is not False
-            or defer_init is not False
-        ):
-            # If there are any non-default keywords args, we do
-            # not cache.
-            return super().compile(  # type: ignore[no-any-return,call-overload]
-                source,
-                name,
-                filename,
-                raw,
-                defer_init,
-            )
+        with self._lock:
+            for current, registry in self._registries:
+                registry.sync(current)
+            return dict(self._registries[2][1].callables)
 
-        if (cached := self.template_cache.get(source)) is None:
-            cached = self.template_cache[source] = super().compile(source)
+    def _loader_changed(self) -> None:
+        # minijinja caches loaded templates: a changed loader may resolve names differently
+        self._native.clear_templates()
 
-        return cached
+    def list_templates(self) -> list[str]:
+        """Return all template names known to the loader."""
+        if self._loader is None:
+            return []
+        return self._loader.list_templates()
 
-    def inherit_from(self, env: jinja2.Environment) -> None:
-        """Inherit complete configuration from another environment.
+    def get_template(self, name: str) -> Template:
+        """Return a Template handle for `name`, raising TemplateNotFoundError if missing."""
+        self.get_source(name)
+        return Template(self, name=name)
 
-        This function copies all settings and configuration from another
-        environment to the current one. This effectively allows
-        inheritance of environment settings.
+    def from_string(self, source: str) -> Template:
+        """Return a Template handle for an inline template string."""
+        return Template(self, source=source)
 
-        Args:
-            env: The environment to inherit settings from
-        """
-        self.__dict__.update(env.__dict__)
-        self.linked_to = env
-        self.overlayed = True
-
-    async def render_condition_async(
-        self,
-        string: str,
-        variables: dict[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> bool:
-        """Render a template condition.
-
-        This function renders a template string and evaluates its
-        result as a boolean. It returns True if the result is truthy
-        (not None, False, or an empty string), otherwise False.
-
-        Args:
-            string: String to evaluate for True-ishness
-            variables: Extra variables for the rendering
-            kwargs: Further extra variables for rendering
-
-        Returns:
-            True if the rendered string is truthy, False otherwise.
-        """
-        result = await self.render_string_async(string=string, variables=variables, **kwargs)
-        return result not in ["None", "False", ""]
+    def inherit_from(self, env: Environment) -> None:
+        """Copy filters, tests, globals, loader and syntax settings from another environment."""
+        self.filters.update(env.filters)
+        self.tests.update(env.tests)
+        self.globals.update(env.globals)
+        self.loader = env.loader
+        self._apply_envconfig(env.get_config())
 
     def render_string(
         self,
@@ -360,88 +456,28 @@ class Environment(envbase.EnvironmentBase, jinja2.Environment):
     ) -> str:
         """Render a template string.
 
-        This function renders the given template string using the
-        current environment's configuration and globals.
-
         Args:
             string: String to render
             variables: Extra variables for the rendering
             kwargs: Further extra variables for rendering
 
-        Returns:
-            The rendered string.
+        Raises:
+            TemplateSyntaxError: The string is no valid template
+            TemplateRenderError: Rendering failed (the original error is the `__cause__`)
         """
         variables = (variables or {}) | kwargs
-        cls = self.template_class
+        context = self._sync() | variables
         try:
-            template = cls.from_code(self, self.compile(string), self.globals, None)
-        except TemplateSyntaxError as e:
-            msg = f"Error when evaluating \n{string}\n (extra globals: {variables})"
-            raise engine.TemplateSyntaxError(msg) from e
-        try:
-            return template.render(**variables)
+            return self._native.render_str(string, **context)
+        except minijinja.TemplateError as e:
+            if e.kind == "SyntaxError":
+                msg = f"Error when evaluating \n{string}\n (extra globals: {variables})"
+                raise engine.TemplateSyntaxError(msg) from e
+            msg = f"Error when rendering \n{string}\n (extra globals: {variables})"
+            raise engine.TemplateRenderError(msg) from e
         except Exception as e:
             msg = f"Error when rendering \n{string}\n (extra globals: {variables})"
             raise engine.TemplateRenderError(msg) from e
-
-    async def render_string_async(
-        self,
-        string: str,
-        variables: dict[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> str:
-        """Render a template string.
-
-        This function renders the given template string using the
-        current environment's configuration and globals.
-
-        Args:
-            string: String to render
-            variables: Extra variables for the rendering
-            kwargs: Further extra variables for rendering
-
-        Returns:
-            The rendered string.
-        """
-        variables = (variables or {}) | kwargs
-        cls = self.template_class
-        try:
-            template = cls.from_code(self, self.compile(string), self.globals, None)
-        except TemplateSyntaxError as e:
-            msg = f"Error when evaluating \n{string}\n (extra globals: {variables})"
-            raise engine.TemplateSyntaxError(msg) from e
-        try:
-            return await template.render_async(**variables)
-        except Exception as e:
-            msg = f"Error when rendering \n{string}\n (extra globals: {variables})"
-            raise engine.TemplateRenderError(msg) from e
-
-    async def render_file_async(
-        self,
-        file: str | os.PathLike[str],
-        variables: dict[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> str:
-        """Helper to directly render a template from filesystem.
-
-        This function renders a template file directly from the
-        filesystem using the current environment's configuration and
-        globals.
-
-        !!! info
-            The file content is cached, which is generally acceptable
-            for common use cases.
-
-        Args:
-            file: Template file to load
-            variables: Extra variables for the rendering
-            kwargs: Further extra variables for rendering
-
-        Returns:
-            The rendered string.
-        """
-        content = envglobals.load_file_cached(str(file))
-        return await self.render_string_async(content, variables, **kwargs)
 
     def render_template(
         self,
@@ -451,167 +487,115 @@ class Environment(envbase.EnvironmentBase, jinja2.Environment):
         parent_template: str | None = None,
         **kwargs: Any,
     ) -> str:
-        """Render a loaded template (or a block of a template).
-
-        This function renders a loaded template or a specific block from
-        a template. It allows for the inclusion of parent templates and
-        provides the flexibility to render individual blocks.
+        """Render a template of the loader (or a block of it).
 
         Args:
             template_name: Template name
             variables: Extra variables for rendering
-            block_name: Render specific block from the template
-            parent_template: The name of the parent template importing this template
+            block_name: Render only this block of the template (its own source: blocks
+                inherited from a parent template can't be rendered alone)
+            parent_template: Ignored (names are not relative to the including template)
             kwargs: Further extra variables for rendering
 
-        Returns:
-            The rendered string.
-
         Raises:
-            BlockNotFoundError: If the specified block is not found in the
-            template.
+            TemplateNotFoundError: The loader doesn't know the template
+            BlockNotFoundError: The template has no block with given name
         """
         variables = (variables or {}) | kwargs
-        template = self.get_template(template_name, parent=parent_template)
-        if not block_name:
-            return template.render(**variables)
+        context = self._sync() | variables
         try:
-            block_render_func = template.blocks[block_name]
-        except KeyError:
-            raise BlockNotFoundError(block_name, template_name) from KeyError
+            if not block_name:
+                return self._native.render_template(template_name, **context)
+            source = self.get_source(template_name)
+            native = self._native
+            block = extract_block(
+                source,
+                block_name,
+                native.block_start_string,
+                native.block_end_string,
+                native.comment_start_string,
+                native.comment_end_string,
+            )
+            if block is None:
+                raise BlockNotFoundError(block_name, template_name)
+            return native.render_str(block, template_name, **context)
+        except minijinja.TemplateError as e:
+            if e.kind == "TemplateNotFound":
+                # the template itself or one it includes / extends / imports
+                names = re.findall(r"""template ['"](.+?)['"]""", e.message)
+                name = names[0] if names else template_name
+                raise engine.TemplateNotFoundError(name, str(e)) from e
+            raise
 
-        ctx = template.new_context(variables)
-        return self.concat(block_render_func(ctx))
-        # except Exception:
-        #     self.handle_exception()
-
-    async def render_template_async(
-        self,
-        template_name: str,
-        variables: dict[str, Any] | None = None,
-        block_name: str | None = None,
-        parent_template: str | None = None,
-        **kwargs: Any,
-    ) -> str:
-        """Render a loaded template (or a block of a template).
-
-        This function renders a loaded template or a specific block from
-        a template. It allows for the inclusion of parent templates and
-        provides the flexibility to render individual blocks.
-
-        Args:
-            template_name: Template name
-            variables: Extra variables for rendering
-            block_name: Render specific block from the template
-            parent_template: The name of the parent template importing this template
-            kwargs: Further extra variables for rendering
-
-        Returns:
-            The rendered string.
+    def get_source(self, template_name: str) -> str:
+        """Return the source of a template of the loader.
 
         Raises:
-            BlockNotFoundError: If the specified block is not found in the
-            template.
+            TemplateNotFoundError: The loader doesn't know the template
         """
-        variables = (variables or {}) | kwargs
-        template = self.get_template(template_name, parent=parent_template)
-        if not block_name:
-            return await template.render_async(**variables)
-        try:
-            block_render_func = template.blocks[block_name]
-        except KeyError:
-            raise BlockNotFoundError(block_name, template_name) from KeyError
-
-        ctx = template.new_context(variables)
-        return self.concat(
-            [n async for n in block_render_func(ctx)]  # type: ignore
-        )
-        # return self.concat(block_render_func(ctx))
+        if (source := self._load_source(template_name)) is None:
+            raise engine.TemplateNotFoundError(template_name)
+        return source
 
     def get_config(self) -> envconfig.EnvConfig:
-        """All environment settings as a dict (not included: undefined and loaders).
-
-        This function returns a dictionary representation of all
-        environment settings, excluding undefined and loaders.
-
-        Returns:
-            A dictionary containing the environment configuration.
-        """
-        exts = [
-            k
-            for k in self.extensions
-            if k not in ["jinja2.ext.LoopControlExtension", "jinja2.ext.ExprStmtExtension"]
-        ]
+        """All environment settings."""
         return envconfig.EnvConfig(
-            block_start_string=self.block_start_string,
-            block_end_string=self.block_end_string,
-            variable_start_string=self.variable_start_string,
-            variable_end_string=self.variable_end_string,
-            comment_start_string=self.comment_start_string,
-            comment_end_string=self.comment_end_string,
-            line_statement_prefix=self.line_statement_prefix,
-            line_comment_prefix=self.line_comment_prefix,
-            trim_blocks=self.trim_blocks,
-            lstrip_blocks=self.lstrip_blocks,
-            newline_sequence=self.newline_sequence,  # pyright: ignore[reportArgumentType]
-            keep_trailing_newline=self.keep_trailing_newline,
+            **{attr: getattr(self._native, attr) for attr in _SYNTAX_ATTRS},
+            newline_sequence=self.newline_sequence,
             loader=self.loader,
-            undefined=self.undefined,
-            extensions=exts,
-        )
-
-    def make_globals(
-        self,
-        d: MutableMapping[str, Any] | None,
-    ) -> MutableMapping[str, Any]:
-        """Make the globals map for a template.
-
-        This function creates a globals map for a template, where
-        template-specific globals overlay the environment's global
-        variables.
-
-        !!! info
-            Avoid modifying any globals after a template is loaded.
-
-        Args:
-            d: Dict of template-specific globals
-
-        Returns:
-            A ChainMap containing the template globals.
-        """
-        if d is None:
-            d = {}
-
-        import collections
-
-        class GlobalsMap(collections.ChainMap[Any, Any]):
-            def __repr__(self) -> str:
-                return f"GlobalsMap<{len(self)} keys>"
-
-        return GlobalsMap(d, self.globals)
-
-
-class BlockNotFoundError(Exception):
-    """Exception for not-found template blocks."""
-
-    def __init__(
-        self,
-        block_name: str,
-        template_name: str,
-        message: str | None = None,
-    ) -> None:
-        """Initialize the exception."""
-        self.block_name = block_name
-        self.template_name = template_name
-        super().__init__(
-            message or f"Block {self.block_name!r} not found in template {self.template_name!r}",
+            undefined=self._undefined,
+            engine="minijinja",
         )
 
 
-if __name__ == "__main__":
-    env = Environment()
-    txt = """{% filter indent %}
-    test
-    {% endfilter %}
+MiniJinjaEnvironment = Environment
+
+
+def extract_block(
+    source: str,
+    block_name: str,
+    block_start: str = "{%",
+    block_end: str = "%}",
+    comment_start: str = "{#",
+    comment_end: str = "#}",
+) -> str | None:
+    """Return the source inside `{% block <block_name> %}` ... `{% endblock %}`.
+
+    Nested blocks count (the matching `endblock` is found), tags inside comments and
+    `raw` blocks don't. Whitespace control of the block's own tags (`-%}` / `{%-`)
+    gets applied to the returned source. `None` if there is no such block.
+
+    minijinja's Python API can't render a single block, so `render_template` renders
+    this source instead: definitions outside the block (`set`, `import`, macros)
+    are not part of it.
     """
-    print(env.render_string(txt))
+    bs, be = re.escape(block_start), re.escape(block_end)
+    cs, ce = re.escape(comment_start), re.escape(comment_end)
+    # Blank out comments and raw blocks (same length, so positions stay valid).
+    hidden = re.compile(
+        rf"{cs}.*?{ce}|{bs}[-+]?\s*raw\s*[-+]?{be}.*?{bs}[-+]?\s*endraw\s*[-+]?{be}", re.S
+    )
+    scan = hidden.sub(lambda m: " " * len(m.group()), source)
+    tag = re.compile(
+        rf"{bs}(?P<lws>[-+]?)\s*(?:block\s+(?P<name>\w+)|endblock)\b.*?(?P<rws>[-+]?){be}", re.S
+    )
+    depth = 0
+    begin: int | None = None
+    strip_start = False
+    for match in tag.finditer(scan):
+        if match.group("name") is not None:
+            if begin is None and match.group("name") == block_name:
+                begin, depth = match.end(), 0
+                strip_start = match.group("rws") == "-"
+            elif begin is not None:
+                depth += 1
+        elif begin is not None:
+            if depth == 0:
+                content = source[begin : match.start()]
+                if strip_start:
+                    content = content.lstrip()
+                if match.group("lws") == "-":
+                    content = content.rstrip()
+                return content
+            depth -= 1
+    return None

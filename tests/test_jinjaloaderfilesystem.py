@@ -1,9 +1,9 @@
 """Tests for JinjaLoaderFileSystem."""
 
 import fsspec  # type: ignore[import-untyped]
-import jinja2
 import pytest
 
+import jinjarope
 from jinjarope import jinjaloaderfilesystem
 
 
@@ -17,13 +17,13 @@ TEMPLATE_DATA = {
 
 
 @pytest.fixture
-def env() -> jinja2.Environment:
+def env() -> jinjarope.Environment:
     """Create a Jinja environment with test templates."""
-    return jinja2.Environment(loader=jinja2.DictLoader(TEMPLATE_DATA))
+    return jinjarope.Environment(loader=jinjarope.DictLoader(TEMPLATE_DATA))
 
 
 @pytest.fixture
-def fs(env: jinja2.Environment) -> jinjaloaderfilesystem.JinjaLoaderFileSystem:
+def fs(env: jinjarope.Environment) -> jinjaloaderfilesystem.JinjaLoaderFileSystem:
     """Create a JinjaLoaderFileSystem instance."""
     return jinjaloaderfilesystem.JinjaLoaderFileSystem(env)
 
@@ -110,15 +110,15 @@ def test_error_cases(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
         fs.ls("not-existing-dir")
 
     # Test with environment having no loader
-    fs.env = jinja2.Environment()
+    empty_fs = jinjaloaderfilesystem.JinjaLoaderFileSystem(jinjarope.Environment())
     with pytest.raises(FileNotFoundError, match="Environment has no loader"):
-        fs.ls("no-loader-set")
+        empty_fs.ls("no-loader-set")
 
     with pytest.raises(FileNotFoundError, match="Environment has no loader"):
-        fs.open("no-loader-set")
+        empty_fs.open("no-loader-set")
 
 
-def test_fsspec_integration(env: jinja2.Environment):
+def test_fsspec_integration(env: jinjarope.Environment):
     """Test integration with fsspec."""
     fsspec.register_implementation("jinja", jinjaloaderfilesystem.JinjaLoaderFileSystem)
     fs = fsspec.filesystem("jinja", env=env)

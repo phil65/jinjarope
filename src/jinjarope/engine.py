@@ -1,16 +1,7 @@
-"""Template engine protocol: what users of jinjarope need from a template engine.
+"""Template engine protocol and error hierarchy.
 
-Two backends implement it:
-
-- `jinjarope.Environment`: Jinja2 (the default, all features)
-- `jinjarope.MiniJinjaEnvironment`: [minijinja](https://github.com/mitsuhiko/minijinja)
-  (Rust, optional extra `minijinja`; differences: `docs/engines.md`)
-
-Both take the same filters / tests / globals (plain Python callables, also the ones
-using Jinja2's `pass_context` / `pass_environment` markers), the same loaders (the
-jinjarope / Jinja2 loader classes) and raise the same errors (below), so code written
-against `TemplateEngine` works with either of them. Pick a backend by name with
-`get_engine_class()`.
+`jinjarope.Environment` renders with [minijinja](https://github.com/mitsuhiko/minijinja)
+(Rust) and implements `TemplateEngine`.
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
@@ -21,20 +12,18 @@ if TYPE_CHECKING:
     import contextlib
     import os
 
-    import jinja2
-
-    from jinjarope import undefined as undefined_
+    from jinjarope import loaders, undefined as undefined_
 
 
-type EngineName = Literal["jinja2", "minijinja"]
+type EngineName = Literal["minijinja"]
 """Names of the template engine backends."""
 
-ENGINES: tuple[EngineName, ...] = ("jinja2", "minijinja")
-DEFAULT_ENGINE: EngineName = "jinja2"
+ENGINES: tuple[EngineName, ...] = ("minijinja",)
+DEFAULT_ENGINE: EngineName = "minijinja"
 
 
 class TemplateError(Exception):
-    """Base class of the errors raised by template engines (all backends)."""
+    """Base class of the errors raised by template engines."""
 
 
 class TemplateSyntaxError(TemplateError, SyntaxError):
@@ -57,31 +46,32 @@ class TemplateNotFoundError(TemplateError, LookupError):
         super().__init__(message or f"Template {name!r} not found")
 
 
+class BlockNotFoundError(TemplateError, LookupError):
+    """A requested block name does not exist in the template (also a `LookupError`)."""
+
+    def __init__(self, block_name: str, template_name: str) -> None:
+        self.block_name = block_name
+        self.template_name = template_name
+        super().__init__(f"Block {block_name!r} not found in template {template_name!r}")
+
+
 @runtime_checkable
 class TemplateEngine(Protocol):
     """The engine surface: render strings / templates, register filters / tests / globals.
 
     Filters, tests and globals are plain dicts: add or replace entries at any time,
-    the next render sees them. Templates are found by `loader` (a Jinja2 /
-    jinjarope loader; other backends adapt it).
-
-    Errors: `render_string` raises `TemplateSyntaxError` / `TemplateRenderError`
-    (original exception as `__cause__`). Template lookups by name raise
-    `TemplateNotFoundError` (minijinja) or `jinja2.TemplateNotFound` (Jinja2, both
-    are `LookupError`s); other errors of `render_template` are the backend's own
-    (Jinja2: `jinja2.TemplateError` subclasses, minijinja: `minijinja.TemplateError`)
-    or the exception raised by a filter / global.
+    the next render sees them. Templates are found by `loader`.
     """
 
     engine_name: ClassVar[str]
-    """Name of the backend (`"jinja2"`, `"minijinja"`)."""
+    """Name of the backend (`"minijinja"`)."""
     filters: dict[str, Callable[..., Any]]
     """Filters by name (`{{ x | name }}`)."""
     tests: dict[str, Callable[..., bool]]
     """Tests by name (`{% if x is name %}`)."""
     globals: dict[str, Any]
     """Global variables / functions of all templates."""
-    loader: jinja2.BaseLoader | None
+    loader: loaders.BaseLoader | None
     """The template loader (`None`: only template strings can be rendered)."""
 
     def render_string(
@@ -127,7 +117,7 @@ class TemplateEngine(Protocol):
         ...
 
     def set_undefined(self, value: undefined_.UndefinedStr) -> None:
-        """Set the behaviour for undefined variables (`strict`, `silent`, ...)."""
+        """Set the behaviour for undefined variables (`strict`, `silent`, `lax`)."""
         ...
 
     def load_jinja_file(
@@ -161,25 +151,19 @@ class TemplateEngine(Protocol):
 
 
 def get_engine_class(name: EngineName | str | None = None) -> type[TemplateEngine]:
-    """Return the environment class of given backend (default: Jinja2).
+    """Return the environment class of given backend (default: minijinja).
 
     Args:
-        name: `"jinja2"` or `"minijinja"` (`None`: the default, Jinja2)
+        name: `"minijinja"` (`None`: the default)
 
     Raises:
         ValueError: Unknown backend name
-        ImportError: The backend needs a package which is not installed
-            (minijinja: `pip install jinjarope[minijinja]`)
     """
     match name or DEFAULT_ENGINE:
-        case "jinja2":
+        case "minijinja":
             from jinjarope.environment import Environment
 
             return Environment
-        case "minijinja":
-            from jinjarope.minijinjaenv import MiniJinjaEnvironment
-
-            return MiniJinjaEnvironment
         case _:
             msg = f"Unknown template engine {name!r} (one of {', '.join(ENGINES)})"
             raise ValueError(msg)

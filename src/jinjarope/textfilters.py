@@ -226,14 +226,14 @@ def dirname_to_title(dirname: str | os.PathLike[str]) -> str:
 
 
 def escape(text: str) -> str:
-    """Escape text using Markupsafe library.
+    """Escape HTML special characters using minijinja.
 
     Args:
         text: text to escape
     """
-    import markupsafe
+    import minijinja
 
-    return markupsafe.escape(text)
+    return str(minijinja.escape(text))
 
 
 def format_timestamp(timestamp: float, fmt: str) -> str:

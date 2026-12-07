@@ -1,8 +1,6 @@
 from typing import TYPE_CHECKING, Any, Literal
 
-import jinja2
-
-from jinjarope import envglobals, iterfilters, loaders, serializefilters, utils
+from jinjarope import engine, envglobals, iterfilters, loaders, serializefilters, utils
 
 
 if TYPE_CHECKING:
@@ -12,7 +10,7 @@ if TYPE_CHECKING:
     type NestedMapping = Mapping[str, "str | NestedMapping"]
 
 
-class NestedDictLoader(loaders.LoaderMixin, jinja2.BaseLoader):
+class NestedDictLoader(loaders.BaseLoader):
     """A jinja loader for loading templates from nested dicts.
 
     This loader allows to access templates from nested dicts.
@@ -50,7 +48,7 @@ class NestedDictLoader(loaders.LoaderMixin, jinja2.BaseLoader):
 
     def get_source(
         self,
-        environment: jinja2.Environment,
+        environment: Any,
         template: str,
     ) -> tuple[str, str | None, Callable[[], bool] | None]:
         data: Any = self._data
@@ -59,7 +57,7 @@ class NestedDictLoader(loaders.LoaderMixin, jinja2.BaseLoader):
                 data = data[part]
             assert isinstance(data, str)
         except (AssertionError, KeyError) as e:
-            raise jinja2.TemplateNotFound(template) from e
+            raise engine.TemplateNotFoundError(template) from e
         return data, None, lambda: True
 
 

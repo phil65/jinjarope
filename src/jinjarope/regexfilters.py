@@ -76,8 +76,6 @@ def re_search(
         ignorecase: Whether char casing should be ignored
         multiline: Whether to perform a multi-line search
     """
-    from jinja2.exceptions import FilterArgumentError
-
     groups = list()
     for arg in args:
         if arg.startswith("\\g"):
@@ -87,8 +85,8 @@ def re_search(
             if match := re.match(r"\\(\d+)", arg):
                 groups.append(int(match.group(1)))
         else:
-            msg = "Unknown argument"
-            raise FilterArgumentError(msg)
+            msg = f"Unknown argument: {arg!r}"
+            raise ValueError(msg)
 
     flags = 0
     if ignorecase:

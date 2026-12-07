@@ -9,8 +9,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     import os
 
-    import jinja2
-
 
 class LoaderRegistry:
     """Registry which caches and builds jinja loaders."""
@@ -89,7 +87,7 @@ class LoaderRegistry:
         functions: list[Callable[..., Any]] | None = None,
         static: dict[str, str] | None = None,
         fsspec_paths: bool = True,
-    ) -> jinja2.BaseLoader:
+    ) -> loaders.BaseLoader:
         """Construct a Loader.
 
         If given a positional argument, return a loader for given argument,

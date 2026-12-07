@@ -1,9 +1,8 @@
 from typing import TYPE_CHECKING
 
-import jinja2
 import pytest
 
-from jinjarope import environment, fsspecloaders
+from jinjarope import TemplateNotFoundError, environment, fsspecloaders
 
 
 if TYPE_CHECKING:
@@ -16,7 +15,7 @@ def test_fsspec_protocol_loader():
     assert env.get_template("file://tests/testresources/testfile.jinja").render()
     assert "file://tests/testresources/testfile.jinja" in env.loader
     assert "file://not_existing.jinja" not in env.loader
-    with pytest.raises(jinja2.TemplateNotFound):
+    with pytest.raises(TemplateNotFoundError):
         env.get_template("file://tests/testresources/not-existing.jinja")
 
 
@@ -26,7 +25,7 @@ def test_fsspec_filesystem_loader():
     assert env.get_template("tests/testresources/testfile.jinja").render()
     env.loader = fsspecloaders.FsSpecFileSystemLoader("file://")
     assert env.get_template("tests/testresources/testfile.jinja").render()
-    with pytest.raises(jinja2.TemplateNotFound):
+    with pytest.raises(TemplateNotFoundError):
         env.get_template("tests/testresources/not-existing.jinja")
 
 
@@ -34,7 +33,7 @@ def test_fsspec_filesystem_loader_with_dir_prefix():
     env = environment.Environment()
     env.loader = fsspecloaders.FsSpecFileSystemLoader("dir::file://tests/testresources")
     assert env.get_template("testfile.jinja").render()
-    with pytest.raises(jinja2.TemplateNotFound):
+    with pytest.raises(TemplateNotFoundError):
         env.get_template("not-existing.jinja")
 
 
@@ -45,7 +44,7 @@ async def test_protocol_loader_async_twice(tmp_path: pathlib.Path):
     for _ in range(2):
         src, _name, _uptodate = await loader.get_source_async(None, path)
         assert src == "hello"
-    with pytest.raises(jinja2.TemplateNotFound):
+    with pytest.raises(TemplateNotFoundError):
         await loader.get_source_async(None, (tmp_path / "missing.jinja").as_posix())
 
 
@@ -60,7 +59,7 @@ def test_filesystem_loader_uses_url_path(tmp_path: pathlib.Path):
     assert sorted(loader.list_templates()) == ["a.jinja", "sub/b.jinja"]
     assert "a.jinja" in loader
     assert "missing.jinja" not in loader
-    with pytest.raises(jinja2.TemplateNotFound):
+    with pytest.raises(TemplateNotFoundError):
         env.get_template("../outside.jinja")
 
 
@@ -76,7 +75,7 @@ async def test_filesystem_loader_async(tmp_path: pathlib.Path):
     loader = fsspecloaders.FsSpecFileSystemLoader(f"file://{tmp_path.as_posix()}")
     src, _name, _uptodate = await loader.get_source_async(None, "a.jinja")
     assert src == "A"
-    with pytest.raises(jinja2.TemplateNotFound):
+    with pytest.raises(TemplateNotFoundError):
         await loader.get_source_async(None, "missing.jinja")
 
 

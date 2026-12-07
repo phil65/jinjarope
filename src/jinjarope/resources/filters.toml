@@ -93,7 +93,7 @@ icon = "mdi:function"
 
 [filters.format_signature.examples.basic]
 template = """
-{{ "".removesuffix | format_signature }}
+{{ filters.slugify | format_signature }}
 """
 
 [filters.format_filter_signature]
@@ -753,7 +753,7 @@ icon = "mdi:import"
 
 [filters.import_module.examples.basic]
 template = """
-{{ "jinja2" | import_module }}
+{{ "minijinja" | import_module }}
 """
 
 [filters.hasattr]

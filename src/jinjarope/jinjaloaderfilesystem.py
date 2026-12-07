@@ -1,11 +1,16 @@
 """Filesystem implementation for jinja environment templates."""
 
 import logging
-from typing import Any, Literal, override
+from typing import TYPE_CHECKING, Any, Literal, override
 
 import fsspec  # type: ignore[import-untyped]
 from fsspec.implementations import memory  # type: ignore[import-untyped]
-import jinja2
+
+from jinjarope import engine
+
+
+if TYPE_CHECKING:
+    from jinjarope.engine import TemplateEngine
 
 
 logger = logging.getLogger(__name__)
@@ -17,7 +22,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
     protocol = "jinja"
     async_impl = True
 
-    def __init__(self, env: jinja2.Environment) -> None:
+    def __init__(self, env: TemplateEngine) -> None:
         """Initialize a JinjaLoader filesystem.
 
         Args:
@@ -63,7 +68,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
 
         try:
             self.env.loader.get_source(self.env, path)
-        except jinja2.TemplateNotFound:
+        except engine.TemplateNotFoundError:
             return False
         else:
             return True
@@ -89,7 +94,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         try:
             source, _, _ = self.env.loader.get_source(self.env, path)
             return source.encode()
-        except jinja2.TemplateNotFound as exc:
+        except engine.TemplateNotFoundError as exc:
             msg = f"Template not found: {path}"
             raise FileNotFoundError(msg) from exc
 
@@ -221,7 +226,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         try:
             source, _, _ = self.env.loader.get_source(self.env, path)
             return memory.MemoryFile(fs=self, path=path, data=source.encode())
-        except jinja2.TemplateNotFound as exc:
+        except engine.TemplateNotFoundError as exc:
             msg = f"Template not found: {path}"
             raise FileNotFoundError(msg) from exc
 
@@ -293,9 +298,9 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
 
 
 if __name__ == "__main__":
-    from jinjarope import loaders
+    from jinjarope import Environment, loaders
 
     fsspec.register_implementation("jinja", JinjaLoaderFileSystem)
-    template_env = jinja2.Environment(loader=loaders.PackageLoader("jinjarope"))
+    template_env = Environment(loader=loaders.PackageLoader("jinjarope"))
     filesystem = fsspec.filesystem("jinja", env=template_env)
     print(filesystem.ls(""))

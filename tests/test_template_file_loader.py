@@ -1,9 +1,9 @@
 import json
 from typing import TYPE_CHECKING
 
-import jinja2
 import pytest
 
+import jinjarope
 from jinjarope import configloaders
 
 
@@ -18,7 +18,7 @@ def test_template_file_loader_json(tmp_path: pathlib.Path):
     p.write_text(json.dumps({"template": "{{ something }}"}))
 
     loader = configloaders.TemplateFileLoader(p)
-    env = jinja2.Environment(loader=loader)
+    env = jinjarope.Environment(loader=loader)
     template = env.get_template("template")
     assert template.render(something="Hello, World!") == "Hello, World!"
 
@@ -30,7 +30,7 @@ def test_template_file_loader_toml(tmp_path: pathlib.Path):
     p.write_text(r"template = '{{something}}'")
 
     loader = configloaders.TemplateFileLoader(p)
-    env = jinja2.Environment(loader=loader)
+    env = jinjarope.Environment(loader=loader)
     template = env.get_template("template")
     assert template.render(something="Hello, World!") == "Hello, World!"
 
@@ -42,8 +42,8 @@ def test_template_file_loader_not_found(tmp_path: pathlib.Path):
     p.write_text(json.dumps({"template": "{{ something }}"}))
 
     loader = configloaders.TemplateFileLoader(p)
-    env = jinja2.Environment(loader=loader)
-    with pytest.raises(jinja2.exceptions.TemplateNotFound):
+    env = jinjarope.Environment(loader=loader)
+    with pytest.raises(jinjarope.TemplateNotFoundError):
         env.get_template("nonexistent")
 
 

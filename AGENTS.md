@@ -2,35 +2,39 @@
 
 ## Overview
 
-jinjarope is a Jinja2 toolkit: an enhanced `jinja2.Environment` subclass with ~150 extra
-filters/tests/globals, loader subclasses (incl. fsspec-based remote loaders), "JinjaFiles"
-(TOML files declaring filters/tests/functions/config), custom tag extensions and an fsspec
-filesystem view of a loader. It is a core dependency of mknodes, docler, toolreg and others:
-treat the public API (`jinjarope/__init__.py`, filter names in `resources/*.toml`,
-`Environment` methods) as stable.
+jinjarope is a MiniJinja toolkit: an enhanced `Environment` backed by `minijinja` (Rust) with
+~150 extra filters/tests/globals, native loaders (incl. fsspec-based remote loaders), "JinjaFiles"
+(TOML files declaring filters/tests/functions/config), and an fsspec filesystem view of a loader.
+It has no `jinja2` or `markupsafe` dependency. Treat the public API (`jinjarope/__init__.py`,
+filter names in `resources/*.toml`, `Environment` methods) as stable.
 
 ## Architecture
 
-- `src/jinjarope/environment.py`: `Environment(jinja2.Environment)`. `__init__` loads the
+- `src/jinjarope/environment.py`: `Environment(EnvironmentBase)` backed by `minijinja.Environment`
+  plus `Template`, `StateContext`, `EvalContext`, and `extract_block`. `__init__` loads the
   JinjaFiles in `resources/` (`filters.toml`, `tests.toml`, `functions.toml`,
   `humanize_filters.toml`, `llm_filters.toml`), adds `envglobals.ENV_GLOBALS`, then calls
   every `jinjarope.environment` entry point (`utils.entry_points`, via epregistry) with the env.
-  Also: `render_string/render_file/render_template`, `evaluate`, `render_block`,
+  Also: `render_string/render_file/render_template`, `get_template/from_string`, `evaluate`,
   `with_globals`, `set_undefined`, `load_jinja_file`.
+- `src/jinjarope/compat.py`: pure-Python compatibility shims for Jinja2 built-ins minijinja lacks
+  (`batch`, `center`, `filesizeformat`, `forceescape`, `indent`, `random`, `truncate`, `urlize`,
+  `wordcount`, `wordwrap`, `xmlattr`, `callable`, `cycler`, `joiner`, `lipsum`, `dict`) and
+  `pass_context` / `pass_environment` / `pass_eval_context` decorators.
 - `src/jinjarope/jinjafile.py`: `JinjaFile` (parses a TOML file) and `JinjaItem` (one
   filter/test/function; `fn` is a dotted import path resolved lazily, `required_packages`,
   `examples`, `aliases`, `group`, `icon`).
 - `src/jinjarope/resources/*.toml`: the declarations of all built-in filters/tests/functions.
   Their implementations live in `*filters.py`, `envtests.py`, `envglobals.py` or third-party
   packages (string paths, so optional packages are only imported when used).
-- Loaders: `loaders.py` (`LoaderMixin` adds `|` -> ChoiceLoader, `"prefix" / loader` ->
-  PrefixLoader, `loader[path]`, `in`; subclasses of all jinja2 loaders, `from_json`),
+- Loaders: `loaders.py` (`BaseLoader` with `|` -> ChoiceLoader, `"prefix" / loader` ->
+  PrefixLoader, `loader[path]`, `in`; native `DictLoader`, `FileSystemLoader`, `PackageLoader`,
+  `ChoiceLoader`, `PrefixLoader`, `FunctionLoader`, `from_json`),
   `fsspecloaders.py` (`FsSpecFileSystemLoader`, `FsSpecProtocolPathLoader`),
   `configloaders.py` (`NestedDictLoader`, `TemplateFileLoader`), `rewriteloader.py`,
   `loaderregistry.py` (`LoaderRegistry`, exposed as `jinjarope.get_loader`).
 - `jinjaloaderfilesystem.py`: read-only fsspec filesystem over an env's loader.
-- `envconfig.py` (`EnvConfig` dataclass), `undefined.py` (undefined behaviors incl. `lax`),
-  `localization.py` (babel-based i18n, optional), `tags.py` (base classes for custom tags),
+- `envconfig.py` (`EnvConfig` dataclass), `undefined.py` (undefined behaviors `strict`/`silent`/`lax`),
   `decorators.py`, `deepmerge.py`, `filetree.py`, `codetree.py`, `icons.py`/`iconfilters.py`
   (`resources/icons.json.gzip` index, pycons).
 - `cli.py`: typer app (`jinjarope -i TEMPLATE [-j JINJAFILE] [-o OUTPUT]`), needs the `cli` extra.

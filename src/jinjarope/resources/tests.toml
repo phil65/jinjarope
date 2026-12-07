@@ -188,7 +188,7 @@ group = "system"
 
 [tests.installed.examples.basic]
 template = """
-{% if "jinja2" is installed %}
+{% if "minijinja" is installed %}
 True!
 {% endif %}
 """

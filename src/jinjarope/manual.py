@@ -9,9 +9,6 @@ FILES = [
     "filters.toml",
     "functions.toml",
     "tests.toml",
-    "jinja_filters.toml",
-    "jinja_functions.toml",
-    "jinja_tests.toml",
     "humanize_filters.toml",
     "llm_filters.toml",
 ]

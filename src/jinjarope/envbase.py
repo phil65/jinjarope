@@ -9,10 +9,8 @@ import pathlib
 import time
 from typing import TYPE_CHECKING, Any
 
-import jinja2
-
 import jinjarope
-from jinjarope import envglobals, jinjafile, loaders, utils
+from jinjarope import engine, envglobals, jinjafile, loaders, utils
 
 
 if TYPE_CHECKING:
@@ -42,7 +40,7 @@ class EnvironmentBase:
     filters: dict[str, Callable[..., Any]]
     tests: dict[str, Callable[..., bool]]
     globals: dict[str, Any]
-    loader: jinja2.BaseLoader | None
+    loader: loaders.BaseLoader | None
     _extra_files: set[str]
     _extra_paths: set[str]
 
@@ -101,11 +99,11 @@ class EnvironmentBase:
             template_name: The template name
 
         Raises:
-            jinja2.TemplateNotFound: The loader doesn't know the template (or there is none)
+            TemplateNotFoundError: The loader doesn't know the template (or there is none)
         """
         if self.loader is None:
-            raise jinja2.TemplateNotFound(template_name)
-        return self.loader.get_source(None, template_name)[0]  # ty: ignore[invalid-argument-type]
+            raise engine.TemplateNotFoundError(template_name)
+        return self.loader.get_source(None, template_name)[0]
 
     def load_jinja_file(
         self,
@@ -190,7 +188,7 @@ class EnvironmentBase:
 
     def _add_loader(
         self,
-        new_loader: jinja2.BaseLoader | dict[str, str] | str | os.PathLike[str],
+        new_loader: loaders.BaseLoader | dict[str, str] | str | os.PathLike[str],
     ) -> None:
         """Add a new loader to the current environment."""
         match new_loader:
@@ -199,7 +197,7 @@ class EnvironmentBase:
             case str() | os.PathLike():
                 new_loader = loaders.FileSystemLoader(new_loader)
         match self.loader:
-            case jinja2.ChoiceLoader():
+            case loaders.ChoiceLoader():
                 self.loader.loaders = [new_loader, *self.loader.loaders]
                 self._loader_changed()
             case None:

@@ -3,7 +3,7 @@
 [project]
 name = "jinjarope"
 version = "1.3.0"
-description = "Jinja2 toolkit: enhanced Environment, extra filters / tests, fsspec-based loaders and TOML JinjaFiles."
+description = "MiniJinja toolkit: enhanced Environment, extra filters / tests, fsspec-based loaders and TOML JinjaFiles."
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"
@@ -39,8 +39,7 @@ dependencies = [
   "anyenv>=0.4.17",
   "epregistry",
   "fsspec",
-  "jinja2",
-  "markupsafe",
+  "minijinja>=3.1.0",
   "universal_pathlib",
   "upathtools",
 ]
@@ -61,7 +60,6 @@ httpx = ["httpx2>=2.16"]  # kept for compatibility, installs httpx2
 httpx2 = ["httpx2>=2.16"]
 icons = ["pycons>=1.1.0"]
 llm = ["agentpool"]
-minijinja = ["minijinja>=3.1.0"]
 yaml = ["yamling"]
 
 [dependency-groups]
@@ -105,8 +103,8 @@ exclude_lines = [
 [tool.deptry.per_rule_ignores]
 # Referenced by string in resources/*.toml (`required_packages`) or used through typer.
 DEP002 = ["agentpool", "humanize", "pygments", "rich"]
-# babel is optional (guarded import); mknodes is only needed for the docs build (manual.py).
-DEP003 = ["babel", "mknodes"]
+# mknodes is only needed for the docs build (manual.py).
+DEP004 = ["mknodes"]
 
 [tool.mknodes]
 build-fn = "jinjarope.manual:Build.build"

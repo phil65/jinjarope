@@ -5,9 +5,7 @@ from re import Pattern
 import stat
 from typing import TYPE_CHECKING, Any
 
-from jinja2 import filters
-
-from jinjarope import iconfilters, textfilters
+from jinjarope import compat, iconfilters, textfilters
 
 
 if TYPE_CHECKING:
@@ -278,7 +276,7 @@ class DirectoryTree:
             details: list[str] = []
 
             if self.options.show_size and not info["is_dir"]:
-                details.append(f"{filters.do_filesizeformat(info['size'])}")
+                details.append(f"{compat.do_filesizeformat(info['size'])}")
 
             if self.options.show_date:
                 s = textfilters.format_timestamp(info["mtime"], self.options.date_format)

@@ -1,6 +1,5 @@
 from typing import TYPE_CHECKING
 
-import jinja2
 import pytest
 
 import jinjarope
@@ -12,8 +11,8 @@ if TYPE_CHECKING:
 
 def test_environment_init():
     env = jinjarope.Environment()
-    assert isinstance(env, jinja2.Environment)
-    assert env.undefined == jinja2.StrictUndefined
+    assert isinstance(env, jinjarope.TemplateEngine)
+    assert env.undefined == "strict"
     assert env.trim_blocks is True
     assert env.auto_reload is False
     assert repr(env) == "Environment()"
@@ -23,10 +22,9 @@ def test_environment_contains():
     env = jinjarope.Environment(
         undefined="strict",
         trim_blocks=True,
-        cache_size=-1,
         auto_reload=False,
     )
-    env.loader = jinja2.DictLoader({"home.html": "Home", "about.html": "About"})
+    env.loader = jinjarope.DictLoader({"home.html": "Home", "about.html": "About"})
 
     assert "home.html" in env
     assert "about.html" in env
@@ -35,19 +33,12 @@ def test_environment_contains():
 
 def test_getitem():
     env = jinjarope.Environment()
-    env.loader = jinja2.DictLoader({"home.html": "Home", "about.html": "About"})
+    env.loader = jinjarope.DictLoader({"home.html": "Home", "about.html": "About"})
 
     assert env["home.html"].render() == "Home"
     assert env["about.html"].render() == "About"
-    with pytest.raises(jinja2.exceptions.TemplateNotFound):
+    with pytest.raises(jinjarope.TemplateNotFoundError):
         env["nonexistent.html"]
-
-
-def test_compile():
-    env = jinjarope.Environment()
-    source = "Hello, {{ name }}!"
-    compiled = env.compile(source)
-    assert isinstance(compiled, type(compile("", "", "exec")))
 
 
 def test_inherit_from():
@@ -61,7 +52,7 @@ def test_inherit_from():
 
 def test_add_template():
     env = jinjarope.Environment()
-    env.loader = jinja2.DictLoader({})
+    env.loader = jinjarope.DictLoader({})
     env.add_template("tests/testresources/testfile.jinja")
     assert "tests/testresources/testfile.jinja" in env
     assert env["tests/testresources/testfile.jinja"].render() == "CONTENT!"
@@ -71,17 +62,17 @@ def test_add_template_path():
     env = jinjarope.Environment()
     env.add_template_path("templates")
     assert "templates" in env._extra_paths
-    assert isinstance(env.loader, jinja2.loaders.FileSystemLoader)
+    assert isinstance(env.loader, jinjarope.FileSystemLoader)
 
 
 def test__add_loader():
     env = jinjarope.Environment()
     env._add_loader("templates")
-    assert isinstance(env.loader, jinja2.loaders.FileSystemLoader)
+    assert isinstance(env.loader, jinjarope.FileSystemLoader)
     env._add_loader({"home.html": "Home"})
-    assert isinstance(env.loader, jinja2.loaders.ChoiceLoader)
-    assert isinstance(env.loader.loaders[0], jinja2.loaders.DictLoader)
-    assert isinstance(env.loader.loaders[1], jinja2.loaders.FileSystemLoader)
+    assert isinstance(env.loader, jinjarope.ChoiceLoader)
+    assert isinstance(env.loader.loaders[0], jinjarope.DictLoader)
+    assert isinstance(env.loader.loaders[1], jinjarope.FileSystemLoader)
 
 
 def test_render_condition():
@@ -108,7 +99,7 @@ def test_render_file(tmp_path: pathlib.Path):
 
 def test_render_template():
     env = jinjarope.Environment()
-    env.loader = jinja2.DictLoader({"home.html": "Hello, {{ name }}!"})
+    env.loader = jinjarope.DictLoader({"home.html": "Hello, {{ name }}!"})
     result = env.render_template("home.html", {"name": "World"})
     assert result == "Hello, World!"
 
@@ -116,7 +107,7 @@ def test_render_template():
 def test_render_template_block():
     env = jinjarope.Environment()
     dct = {"home.html": "{% block greeting %}Hello, {{ name }}!{% endblock %}"}
-    env.loader = jinja2.DictLoader(dct)
+    env.loader = jinjarope.DictLoader(dct)
     result = env.render_template("home.html", {"name": "World"}, block_name="greeting")
     assert result == "Hello, World!"
 
@@ -124,7 +115,7 @@ def test_render_template_block():
 def test_render_template_block_not_found():
     env = jinjarope.Environment()
     dct = {"home.html": "{% block greeting %}Hello, {{ name }}!{% endblock %}"}
-    env.loader = jinja2.DictLoader(dct)
+    env.loader = jinjarope.DictLoader(dct)
     with pytest.raises(jinjarope.BlockNotFoundError):
         env.render_template("home.html", {"name": "World"}, block_name="farewell")
 
@@ -139,7 +130,7 @@ def test_with_globals():
 
 
 def test_with_globals_does_not_leak_into_loaded_templates():
-    env = jinjarope.Environment(loader=jinja2.DictLoader({"t": "{{ a | default('unset') }}"}))
+    env = jinjarope.Environment(loader=jinjarope.DictLoader({"t": "{{ a | default('unset') }}"}))
     template = env.get_template("t")
     with env.with_globals(a="TEMP"):
         assert template.render() == "TEMP"
@@ -159,7 +150,7 @@ def test_with_globals_restores_on_exception():
 def test_setup_loader():
     env = jinjarope.Environment()
     env.setup_loader(dir_paths=["testresources"])
-    assert isinstance(env.loader, jinja2.loaders.ChoiceLoader)
+    assert isinstance(env.loader, jinjarope.ChoiceLoader)
 
 
 def test_evaluate():

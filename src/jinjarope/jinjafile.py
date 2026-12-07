@@ -15,8 +15,6 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import jinja2
-
 
 @functools.cache
 def _load(txt: str) -> dict[str, Any]:
@@ -96,7 +94,7 @@ class JinjaFile(dict[str, Any]):
         return envconfig.EnvConfig(**cfg, loader=self.loader)
 
     @property
-    def loader(self) -> jinja2.BaseLoader | None:
+    def loader(self) -> loaders.BaseLoader | None:
         """Return a (composed Choice-) loader defined in this Jinja file."""
         return loaders.from_json(self.get("loaders", []))
 

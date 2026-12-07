@@ -2,10 +2,9 @@ import asyncio
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-import jinja2
 import upathtools
 
-from jinjarope import envglobals, loaders as loaders_, utils
+from jinjarope import engine, envglobals, loaders as loaders_, utils
 
 
 if TYPE_CHECKING:
@@ -24,7 +23,7 @@ async def get_template(path: str) -> str:
     return _template_cache[path]
 
 
-class FsSpecProtocolPathLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
+class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     """A jinja loader for fsspec filesystems.
 
     This loader allows to access templates from an fsspec protocol path,
@@ -48,25 +47,25 @@ class FsSpecProtocolPathLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
 
     def get_source(
         self,
-        environment: jinja2.Environment | None,
+        environment: Any,
         template: str,
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = envglobals.load_file_cached(template)
         except FileNotFoundError as e:
-            raise jinja2.TemplateNotFound(template) from e
+            raise engine.TemplateNotFoundError(template) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
 
     async def get_source_async(
         self,
-        environment: jinja2.Environment | None,
+        environment: Any,
         template: str,
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = await get_template(template)
         except FileNotFoundError as e:
-            raise jinja2.TemplateNotFound(template) from e
+            raise engine.TemplateNotFoundError(template) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
 
@@ -76,7 +75,7 @@ class FsSpecProtocolPathLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
     def __contains__(self, path: str) -> bool:
         try:
             self.get_source(None, path)
-        except jinja2.TemplateNotFound:
+        except engine.TemplateNotFoundError:
             return False
         else:
             return True
@@ -85,7 +84,7 @@ class FsSpecProtocolPathLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
         return utils.get_repr(self)
 
 
-class FsSpecFileSystemLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
+class FsSpecFileSystemLoader(loaders_.BaseLoader):
     """A jinja loader for fsspec filesystems.
 
     This loader allows to access templates from an fsspec filesystem.
@@ -169,14 +168,14 @@ class FsSpecFileSystemLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
     def __contains__(self, path: str) -> bool:
         try:
             self.get_source(None, path)
-        except jinja2.TemplateNotFound:
+        except engine.TemplateNotFoundError:
             return False
         else:
             return True
 
     def get_source(
         self,
-        environment: jinja2.Environment | None,
+        environment: Any,
         template: str,
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
@@ -184,13 +183,13 @@ class FsSpecFileSystemLoader(loaders_.LoaderMixin, jinja2.BaseLoader):
                 src = file.read().decode()  # pyright: ignore
         except (FileNotFoundError, IsADirectoryError, ValueError) as e:
             # DirFileSystem raises ValueError for paths escaping its root.
-            raise jinja2.TemplateNotFound(template) from e
+            raise engine.TemplateNotFoundError(template) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
 
     async def get_source_async(
         self,
-        environment: jinja2.Environment | None,
+        environment: Any,
         template: str,
     ) -> tuple[str, str, Callable[[], bool] | None]:
         # Most filesystems have no async file API (and an async one in sync mode is

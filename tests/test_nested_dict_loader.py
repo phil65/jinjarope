@@ -1,6 +1,6 @@
-import jinja2
 import pytest
 
+import jinjarope
 from jinjarope import configloaders
 
 
@@ -11,7 +11,7 @@ def test_nested_dict_loader():
         },
     }
     loader = configloaders.NestedDictLoader(templates)
-    env = jinja2.Environment(loader=loader)
+    env = jinjarope.Environment(loader=loader)
     template = env.get_template("example/template")
     assert template.render(something="Hello, World!") == "Hello, World!"
 
@@ -23,8 +23,8 @@ def test_nested_dict_loader_not_found():
         },
     }
     loader = configloaders.NestedDictLoader(templates)
-    env = jinja2.Environment(loader=loader)
-    with pytest.raises(jinja2.exceptions.TemplateNotFound):
+    env = jinjarope.Environment(loader=loader)
+    with pytest.raises(jinjarope.TemplateNotFoundError):
         env.get_template("nonexistent/template")
 
 
@@ -64,11 +64,12 @@ def test_get_source():
     }
     loader = configloaders.NestedDictLoader(templates)
     source, filename, uptodate = loader.get_source(
-        jinja2.Environment(),
+        jinjarope.Environment(),
         "example/template",
     )
     assert source == "{{ something }}"
     assert filename is None
+    assert uptodate is not None
     assert uptodate() is True
 
 
@@ -79,8 +80,8 @@ def test_get_source_not_found():
         },
     }
     loader = configloaders.NestedDictLoader(templates)
-    with pytest.raises(jinja2.exceptions.TemplateNotFound):
-        loader.get_source(jinja2.Environment(), "nonexistent/template")
+    with pytest.raises(jinjarope.TemplateNotFoundError):
+        loader.get_source(jinjarope.Environment(), "nonexistent/template")
 
 
 if __name__ == "__main__":
