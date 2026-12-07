@@ -27,7 +27,7 @@ Result: {{ v.template | render_string | md_style(code=True) }}
 {% endfilter %}
 {% endfor %}
 {#- objects defined in private modules (e.g. pathlib._abc) can't be collected by object, use the public path -#}
-{{ (f.fn if "._" in (f.filter_fn.__module__ or "") else f.filter_fn)
+{{ (f.fn if "._" in ((f.filter_fn | getattr("__module__")) or "") else f.filter_fn)
    | MkDocStrings(show_docstring_description=False, heading_level=4, filters=["!^_"])
    | MkAdmonition(collapsible=True, title="DocStrings")
 }}

@@ -77,7 +77,7 @@ docs = [
   # Only add below (Copier)
   "mkdocs-material",
   "mkdocstrings[python]",
-  "mknodes>=4.0.0",
+  "mknodes>=6.0.0",
 ]
 lint = [
   # Pinned on purpose: CI, pre-commit and editors all run exactly these versions.

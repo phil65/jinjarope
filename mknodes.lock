@@ -1,5 +1,12 @@
 {
   "inputs": {
+    "file": {
+      "github://phil65:mknodes@main/docs/icons.jinja": {
+        "fetched_at": "2026-12-07T01:32:41Z",
+        "source": "http",
+        "value": "## Emoji extension index\n\nMkNodes provides a custom emoji index for the [pymdownx.emoji](https://facelessuser.github.io/pymdown-extensions/extensions/emoji/) extension in order to provide access to [all > 180.000 icons provided by the Iconify framework](https://icon-sets.iconify.design).\n\n```\n:[ICONSET NAME]-[ICON NAME]:\n```\nExample:\n\n```\n:mdi-file:\n```\nbecomes:\n\n:mdi-file:\n\n\n!!! info\n    For compatibility, icons can also be accessed from the same name as the [Material-MkDocs icon index](https://squidfunk.github.io/mkdocs-material/reference/icons-emojis/), making\n    the `MkNodes` index a superset of the `MkDocs-Material` index.\n\n    ```\n    :material-file: is an alias for :mdi-file:\n    ```\n\n\n## Icon node\n\nMkNodes also includes a node for Pyconify-Icons named [MkIcon][mknodes.MkIcon].\nIt can be used to include icons with custom color, rotation and size.\n"
+      }
+    },
     "icon": {
       "logos:python?color=%23ff0000&height=32&width=32": {
         "fetched_at": "2026-11-26T14:21:51Z",
