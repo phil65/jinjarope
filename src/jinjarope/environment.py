@@ -285,10 +285,14 @@ class Environment(envbase.EnvironmentBase):
         self._native.loader = self._load_source
         if finalize is not None:
             self._native.finalizer = finalize
-        if autoescape:
-            self._native.auto_escape_callback = (
-                autoescape if callable(autoescape) else (lambda _name: True)
+        if callable(autoescape):
+            # Like Jinja2, the callable gets `None` for template strings
+            # (minijinja names them "<string>").
+            self._native.auto_escape_callback = lambda name: autoescape(
+                None if name == _STRING_NAME else name
             )
+        elif autoescape:
+            self._native.auto_escape_callback = lambda _name: True
         self.newline_sequence = newline_sequence
         self._check_newline_sequence(newline_sequence)
         self._loader: loaders.BaseLoader | None = loader

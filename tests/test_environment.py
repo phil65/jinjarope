@@ -201,3 +201,18 @@ def test_get_config():
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+def test_autoescape_callable_gets_none_for_template_strings():
+    seen: list[str | None] = []
+
+    def autoescape(name: str | None) -> bool:
+        seen.append(name)
+        return name is None or name.endswith(".html")
+
+    loader = jinjarope.DictLoader({"a.html": "{{ x }}", "b.txt": "{{ x }}"})
+    env = jinjarope.Environment(autoescape=autoescape, loader=loader)
+    assert env.render_string("{{ x }}", x="<b>") == "&lt;b&gt;"
+    assert env.render_template("a.html", x="<b>") == "&lt;b&gt;"
+    assert env.render_template("b.txt", x="<b>") == "<b>"
+    assert seen == [None, "a.html", "b.txt"]
