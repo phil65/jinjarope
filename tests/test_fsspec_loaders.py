@@ -81,3 +81,21 @@ async def test_filesystem_loader_async(tmp_path: pathlib.Path):
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize("name", ["src", "src/jinjarope/py.typed/x", "foo://a"])
+def test_protocol_loader_unloadable_names_are_not_found(name: str):
+    # A directory, a path through a file or an unknown protocol: let the next loader try
+    loader = fsspecloaders.FsSpecProtocolPathLoader()
+    with pytest.raises(TemplateNotFoundError):
+        loader.get_source(None, name)
+    assert name not in loader
+
+
+def test_protocol_loader_in_choice_loader_falls_through():
+    import jinjarope
+
+    static = jinjarope.DictLoader({"src": "dict", "foo://a": "fa"})
+    env = environment.Environment(loader=fsspecloaders.FsSpecProtocolPathLoader() | static)
+    assert env.render_template("src") == "dict"
+    assert env.render_template("foo://a") == "fa"

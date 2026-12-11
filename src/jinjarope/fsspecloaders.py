@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 _template_cache: dict[str, str] = {}
 
+# Errors meaning "this name is no readable file" (a directory, a path through a file,
+# an unknown protocol): the template is not found, a ChoiceLoader tries the next loader.
+_NOT_FOUND_ERRORS = (FileNotFoundError, IsADirectoryError, NotADirectoryError, ValueError)
+
 
 async def get_template(path: str) -> str:
     # Cache the result, not the coroutine: a coroutine can only be awaited once.
@@ -52,7 +56,7 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = envglobals.load_file_cached(template)
-        except FileNotFoundError as e:
+        except _NOT_FOUND_ERRORS as e:
             raise engine.TemplateNotFoundError(template) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
@@ -64,7 +68,7 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = await get_template(template)
-        except FileNotFoundError as e:
+        except _NOT_FOUND_ERRORS as e:
             raise engine.TemplateNotFoundError(template) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
