@@ -49,10 +49,13 @@ class RewriteLoader(loaders_.BaseLoader):
         src: str | None
         src, filename, uptodate = self.loader.get_source(environment, template)
         old_src = src
-        assert filename is not None
-        path = pathlib.Path(filename).as_posix()
+        # Loaders without files (DictLoader, NestedDictLoader) give no filename.
+        path = pathlib.Path(filename or template).as_posix()
         src = self.rewrite_fn(path, src)
-        return src or old_src, filename, uptodate
+        return src or old_src, filename or template, uptodate
+
+    def list_templates(self) -> list[str]:
+        return self.loader.list_templates()
 
 
 if __name__ == "__main__":

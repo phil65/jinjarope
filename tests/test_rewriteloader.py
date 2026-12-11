@@ -12,5 +12,25 @@ def test_rewrite_loader():
     assert result.startswith("XXX")
 
 
+def test_rewrite_loader_over_loader_without_filenames():
+    seen: list[str] = []
+
+    def rewrite(path: str, text: str) -> str:
+        seen.append(path)
+        return text.upper()
+
+    loader = jinjarope.RewriteLoader(jinjarope.DictLoader({"a/b.md": "x{{ 1 }}"}), rewrite)
+    env = jinjarope.Environment(loader=loader)
+    assert env.render_template("a/b.md") == "X1"
+    assert seen == ["a/b.md"]
+
+
+def test_rewrite_loader_lists_templates_of_wrapped_loader():
+    inner = jinjarope.DictLoader({"a.md": "x"})
+    loader = jinjarope.RewriteLoader(inner, lambda _path, text: text)
+    assert loader.list_templates() == ["a.md"]
+    assert "a.md" in jinjarope.Environment(loader=loader)
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
