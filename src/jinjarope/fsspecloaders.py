@@ -1,4 +1,5 @@
 import asyncio
+import os
 import pathlib
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,14 @@ _template_cache: dict[str, str] = {}
 # Errors meaning "this name is no readable file" (a directory, a path through a file,
 # an unknown protocol): the template is not found, a ChoiceLoader tries the next loader.
 _NOT_FOUND_ERRORS = (FileNotFoundError, IsADirectoryError, NotADirectoryError, ValueError)
+
+
+def _not_found(template: str, error: Exception) -> engine.TemplateNotFoundError:
+    """The TemplateNotFoundError for a read error (other permission errors propagate)."""
+    # Windows raises PermissionError (not IsADirectoryError) for opening a directory.
+    if isinstance(error, PermissionError) and not os.path.isdir(template):  # noqa: PTH112
+        raise error
+    return engine.TemplateNotFoundError(template)
 
 
 async def get_template(path: str) -> str:
@@ -56,8 +65,8 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = envglobals.load_file_cached(template)
-        except _NOT_FOUND_ERRORS as e:
-            raise engine.TemplateNotFoundError(template) from e
+        except (*_NOT_FOUND_ERRORS, PermissionError) as e:
+            raise _not_found(template, e) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
 
@@ -68,8 +77,8 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = await get_template(template)
-        except _NOT_FOUND_ERRORS as e:
-            raise engine.TemplateNotFoundError(template) from e
+        except (*_NOT_FOUND_ERRORS, PermissionError) as e:
+            raise _not_found(template, e) from e
         path = pathlib.Path(template).as_posix()
         return src, path, lambda: True
 
