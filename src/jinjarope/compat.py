@@ -87,19 +87,20 @@ def do_indent(
     first: bool = False,
     blank: bool = False,
 ) -> str:
-    """Indent lines of a string by `width` spaces or a prefix string."""
-    s = str(s)
-    indention = " " * width if isinstance(width, int) else width
-    lines = s.splitlines(keepends=True)
-    if not lines:
-        return ""
-    out: list[str] = []
-    for idx, line in enumerate(lines):
-        if (idx == 0 and not first) or (not blank and line.strip() == ""):
-            out.append(line)
-        else:
-            out.append(f"{indention}{line}")
-    return "".join(out)
+    """Indent lines of a string by `width` spaces or a prefix string (like Jinja2).
+
+    Empty lines are left alone unless `blank` is set; lines holding only whitespace
+    count as content. The first line is indented only if `first` is set.
+    """
+    indention = width if isinstance(width, str) else " " * width
+    lines = f"{s}\n".splitlines()
+    if blank:
+        rv = f"\n{indention}".join(lines)
+    else:
+        rv = lines.pop(0)
+        if lines:
+            rv += "\n" + "\n".join(f"{indention}{line}" if line else line for line in lines)
+    return f"{indention}{rv}" if first else rv
 
 
 def do_random(seq: Iterable[Any]) -> Any:
@@ -129,7 +130,23 @@ def do_truncate(
     return result + end
 
 
-_URL_RE = re.compile(r"(https?://[^\s<>\"']+)")
+_URL_RE = re.compile(r"https?://[^\s<>\"']+")
+# Characters ending a sentence rather than a URL ("see http://a.com.").
+_URL_TRAILING_PUNCTUATION = ".,:;!?"
+
+
+def _split_url_tail(url: str) -> tuple[str, str]:
+    """Split trailing punctuation (and unbalanced closing parentheses) off a URL."""
+    end = len(url)
+    while end:
+        char = url[end - 1]
+        if char in _URL_TRAILING_PUNCTUATION or (
+            char == ")" and url.count("(", 0, end) < url.count(")", 0, end)
+        ):
+            end -= 1
+        else:
+            break
+    return url[:end], url[end:]
 
 
 def do_urlize(
@@ -139,7 +156,7 @@ def do_urlize(
     target: str | None = None,
     rel: str | None = None,
 ) -> Any:
-    """Convert URLs in text into clickable HTML links."""
+    """Convert URLs in text into clickable HTML links (the rest of the text gets escaped)."""
     rels = [r for r in (rel, "nofollow" if nofollow else None) if r]
     attrs = ""
     if rels:
@@ -147,15 +164,22 @@ def do_urlize(
     if target:
         attrs += f' target="{html.escape(target, quote=True)}"'
 
-    def _replace(match: re.Match[str]) -> str:
-        url = match.group(1)
-        trimmed = (
+    text = str(value)
+    parts: list[str] = []
+    pos = 0
+    for match in _URL_RE.finditer(text):
+        url, tail = _split_url_tail(match.group())
+        if not url.partition("://")[2]:
+            continue
+        shown = (
             f"{url[:trim_url_limit]}..." if trim_url_limit and len(url) > trim_url_limit else url
         )
-        return f'<a href="{html.escape(url, quote=True)}"{attrs}>{html.escape(trimmed)}</a>'
-
-    escaped = html.escape(str(value), quote=False)
-    return minijinja.safe(_URL_RE.sub(_replace, escaped))
+        parts.append(html.escape(text[pos : match.start()], quote=False))
+        parts.append(f'<a href="{html.escape(url, quote=True)}"{attrs}>{html.escape(shown)}</a>')
+        parts.append(html.escape(tail, quote=False))
+        pos = match.end()
+    parts.append(html.escape(text[pos:], quote=False))
+    return minijinja.safe("".join(parts))
 
 
 def do_wordcount(s: str) -> int:
@@ -183,8 +207,19 @@ def do_wordwrap(
     return sep.join(sep.join(wrapper.wrap(line)) if line else "" for line in str(s).splitlines())
 
 
+_ATTR_KEY_RE = re.compile(r"[\s/>=]", flags=re.ASCII)
+
+
 def do_xmlattr(d: Mapping[str, Any], autospace: bool = True) -> Any:
-    """Format a mapping as HTML/XML attributes (`key="value"`)."""
+    """Format a mapping as HTML/XML attributes (`key="value"`).
+
+    Raises:
+        ValueError: A key contains a space, `/`, `>` or `=` (it would inject attributes)
+    """
+    for key in d:
+        if _ATTR_KEY_RE.search(str(key)) is not None:
+            msg = f"Invalid character in attribute name: {key!r}"
+            raise ValueError(msg)
     items = [
         f'{html.escape(str(k), quote=True)}="{html.escape(str(v), quote=True)}"'
         for k, v in d.items()
