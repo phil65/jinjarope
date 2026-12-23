@@ -71,6 +71,7 @@ dev = [
   # Only add below (Copier)
   "pytest-asyncio",
   "pytest-cov",
+  "pytest-xdist",  # CI runs the tests in parallel (-n auto)
 ]
 benchmark = ["pyinstrument"]
 docs = [
@@ -79,10 +80,8 @@ docs = [
   "mknodes>=6.0.0",
 ]
 lint = [
-  # Pinned on purpose: CI, pre-commit and editors all run exactly these versions.
-  # Bump them here (template) and roll out via `copier update`.
-  "ruff==0.17.6",
-  "ty==0.0.110",
+  "ruff",
+  "ty",
   # Only add below (Copier)
 ]
 
