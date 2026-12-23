@@ -193,7 +193,7 @@ class FsSpecFileSystemLoader(loaders_.BaseLoader):
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             with self.fs.open(template) as file:
-                src = file.read().decode()  # pyright: ignore
+                src = file.read().decode()
         except (FileNotFoundError, IsADirectoryError, ValueError) as e:
             # DirFileSystem raises ValueError for paths escaping its root.
             raise engine.TemplateNotFoundError(template) from e
