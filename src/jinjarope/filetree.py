@@ -146,12 +146,14 @@ class DirectoryTree:
         self,
         directory: upath.UPath,
         depth: int = 0,
+        parents: frozenset[upath.UPath] = frozenset(),
     ) -> bool:
         """Recursively check if directory is empty after applying all filters.
 
         Args:
             directory: Directory to check.
             depth: Current depth of recursion.
+            parents: Resolved paths of the directories this one was reached through.
 
         Returns:
             True if directory has no visible contents after filtering,
@@ -161,6 +163,7 @@ class DirectoryTree:
             return True
 
         try:
+            parents |= {directory.resolve()}
             # Get all paths and apply filters
             paths = [p for p in directory.iterdir() if self._should_include(p)]
 
@@ -171,8 +174,11 @@ class DirectoryTree:
             # For directories, recursively check if they're empty
             for path in paths:
                 if path.is_dir():
+                    # A link back to a parent directory adds no contents of its own
+                    if path.resolve() in parents:
+                        continue
                     # If a directory is not empty, this directory is not empty
-                    if not self._is_directory_empty_after_filters(path, depth + 1):
+                    if not self._is_directory_empty_after_filters(path, depth + 1, parents):
                         return False
                 else:
                     # If we find any visible file, directory is not empty
@@ -186,14 +192,21 @@ class DirectoryTree:
             return True
 
     def _get_tree_entries(
-        self, directory: upath.UPath, prefix: str = "", depth: int = 0
+        self,
+        directory: upath.UPath,
+        prefix: str = "",
+        depth: int = 0,
+        parents: frozenset[upath.UPath] = frozenset(),
     ) -> list[tuple[str, upath.UPath, bool]]:
         """Generate tree entries with proper formatting.
+
+        Links back to a parent directory are listed, but not followed.
 
         Args:
             directory: Directory to generate entries for.
             prefix: Prefix string for the entry.
             depth: Current depth of recursion.
+            parents: Resolved paths of the directories this one was reached through.
 
         Returns:
             List of tuples containing prefix, path and boolean indicating if it's
@@ -205,6 +218,7 @@ class DirectoryTree:
             return entries
 
         try:
+            parents |= {directory.resolve()}
             # Get all paths and apply sorting
             paths = sorted(
                 directory.iterdir(),
@@ -236,9 +250,9 @@ class DirectoryTree:
 
             entries.append((f"{prefix}{connector}", path, is_last))
 
-            if path.is_dir():
+            if path.is_dir() and path.resolve() not in parents:
                 new_prefix = f"{prefix}{self.PIPE}" if not is_last else f"{prefix}    "
-                entries.extend(self._get_tree_entries(path, new_prefix, depth + 1))
+                entries.extend(self._get_tree_entries(path, new_prefix, depth + 1, parents))
 
         return entries
 
