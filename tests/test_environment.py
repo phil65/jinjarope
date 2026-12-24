@@ -50,6 +50,35 @@ def test_inherit_from():
     assert env2.globals["global_var"] == "Global Variable"
 
 
+def test_inherit_from_keeps_items_bound_to_the_environment():
+    """`render_string` & co. use the environment they are called in, not the inherited one."""
+    parent = jinjarope.Environment(loader=jinjarope.DictLoader({"t": "parent"}))
+    parent.globals["g"] = "parent"
+    parent.filters["shout"] = str.upper
+    child = jinjarope.Environment()
+    child.inherit_from(parent)
+    child.loader = jinjarope.DictLoader({"t": "child", "only_child": "x"})
+    child.globals["g"] = "child"
+    child.filters["whisper"] = str.lower
+    assert child.render_string("{{ '{{ g }}' | render_string }}") == "child"
+    assert child.render_string("{{ 't' | render_template }}") == "child"
+    assert child.render_string("{{ 'g' | evaluate }}") == "child"
+    assert child.render_string("{{ 'only_child' is template }}") == "True"
+    assert child.render_string("""{{ "{{ 'aB' | shout | whisper }}" | render_string }}""") == "ab"
+    assert child.globals["filters"] is child.filters
+    assert child.globals["tests"] is child.tests
+    assert parent.render_string("{{ '{{ g }}' | render_string }}") == "parent"
+
+
+def test_inherit_from_copies_replaced_builtin_items():
+    parent = jinjarope.Environment()
+    parent.filters["render_string"] = lambda _text: "custom"
+    parent.tests["template"] = lambda _name: True
+    child = jinjarope.Environment()
+    child.inherit_from(parent)
+    assert child.render_string("{{ 'x' | render_string }}{{ 'x' is template }}") == "customTrue"
+
+
 def test_add_template():
     env = jinjarope.Environment()
     env.loader = jinjarope.DictLoader({})
@@ -63,6 +92,30 @@ def test_add_template_path():
     env.add_template_path("templates")
     assert "templates" in env._extra_paths
     assert isinstance(env.loader, jinjarope.FileSystemLoader)
+
+
+def test_add_template_path_skips_only_known_paths(tmp_path: pathlib.Path):
+    for name in "abc":
+        (tmp_path / name).mkdir()
+        (tmp_path / name / f"{name}.jinja").write_text(name)
+    env = jinjarope.Environment()
+    env.add_template_path(tmp_path / "a")
+    env.add_template_path(tmp_path / "a", str(tmp_path / "a"), tmp_path / "b", tmp_path / "c")
+    assert env.list_templates() == ["a.jinja", "b.jinja", "c.jinja"]
+    assert isinstance(env.loader, jinjarope.ChoiceLoader)
+    assert len(env.loader.loaders) == 3  # noqa: PLR2004
+
+
+def test_added_loader_does_not_change_other_environments():
+    loader = jinjarope.ChoiceLoader([jinjarope.DictLoader({"a": "parent"})])
+    parent = jinjarope.Environment(loader=loader)
+    child = jinjarope.Environment()
+    child.inherit_from(parent)
+    child._add_loader({"a": "child", "b": "child"})
+    assert child.render_template("a") == "child"
+    assert parent.render_template("a") == "parent"
+    assert parent.list_templates() == ["a"]
+    assert parent.loader is loader
 
 
 def test__add_loader():

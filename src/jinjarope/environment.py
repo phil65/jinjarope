@@ -445,10 +445,15 @@ class Environment(envbase.EnvironmentBase):
         return Template(self, source=source)
 
     def inherit_from(self, env: Environment) -> None:
-        """Copy filters, tests, globals, loader and syntax settings from another environment."""
-        self.filters.update(env.filters)
-        self.tests.update(env.tests)
-        self.globals.update(env.globals)
+        """Copy filters, tests, globals, loader and syntax settings from another environment.
+
+        Items bound to the other environment (e.g. the `render_string` filter) are not
+        copied: they keep using this environment.
+        """
+        own = (self.filters, self.tests, self.globals)
+        inherited = (env.filters, env.tests, env.globals)
+        for items, new, bound in zip(own, inherited, env._get_bound_items()):
+            items.update({k: v for k, v in new.items() if k not in bound or v != bound[k]})
         self.loader = env.loader
         self._apply_envconfig(env.get_config())
 
