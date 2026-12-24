@@ -47,7 +47,7 @@ def render(
         show_default=False,
     ),
     undefined: str = t.Option(
-        "strict",
+        None,
         *UNDEF_CMDS,
         help=UNDEF_HELP,
         show_default=False,
@@ -69,7 +69,7 @@ def render(
         trim_blocks: Trim blocks. Overrides JinjaFiles settings.
     """
     env = jinjarope.Environment()
-    for path in cfg_files:
+    for path in cfg_files or []:
         env.load_jinja_file(path)
     if undefined:
         env.set_undefined(undefined)  # ty: ignore[invalid-argument-type]
