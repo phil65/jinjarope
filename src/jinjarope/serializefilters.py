@@ -57,10 +57,9 @@ def dig(
     """
     for i in sections:
         if isinstance(data, dict):
-            if child := data.get(i):
-                data = child
-            else:
+            if i not in data:
                 return None
+            data = data[i]
         elif dig_yaml_lists and isinstance(data, list):
             # this part is for yaml-style listitems
             for idx in data:
@@ -72,6 +71,8 @@ def dig(
                     break
             else:
                 return None
+        else:
+            return None
     if not keep_path:
         return data
     result: dict[str, Any] = {}

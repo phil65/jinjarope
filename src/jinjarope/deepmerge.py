@@ -31,8 +31,9 @@ def merge_dict(
     """
     result = dict(target)
     for key, source_value in source.items():
-        target_value = result.get(key, type(source_value)())
         try:
+            # Not every type can be created without arguments (e.g. dates)
+            target_value = result[key] if key in result else type(source_value)()
             value = merger.merge(source_value, target_value)
         except TypeError:
             # If values can't be merged, use source value
