@@ -76,7 +76,7 @@ def repeat[T](obj: T, times: int | None = None) -> Iterable[T]:
         obj: The object to return over and over again
         times: The amount of times to return the object (None means infinite)
     """
-    if times:
+    if times is not None:
         return itertools.repeat(obj, times=times)
     return itertools.repeat(obj)
 
@@ -96,7 +96,7 @@ def zip_longest(*iterables: Iterable[Any], fillvalue: Any = None) -> Iterable[An
         iterables: The iterables to zip
         fillvalue: value to use for filling in case the iterables are of uneven length
     """
-    return itertools.zip_longest(*iterables, fillvalue)
+    return itertools.zip_longest(*iterables, fillvalue=fillvalue)
 
 
 def islice[T](iterable: Iterable[T], *args: int | None) -> Iterator[T]:
@@ -254,7 +254,11 @@ def groupby[T](
             data = sorted(data, key=keyfunc)  # type: ignore[arg-type]
     if reverse:
         data = reversed(list(data))
-    return {k: list(g) for k, g in itertools.groupby(data, keyfunc)}
+    # itertools.groupby would start a new group when a key occurs again later on.
+    groups: dict[Any, list[T]] = {}
+    for item in data:
+        groups.setdefault(keyfunc(item), []).append(item)
+    return groups
 
 
 def groupby_first_letter[T](
@@ -272,7 +276,11 @@ def groupby_first_letter[T](
     def first_letter(x: Any) -> Any:
         return keyfunc(x)[0].upper() if keyfunc else x[0].upper()
 
-    return {k.upper(): list(g) for k, g in itertools.groupby(data, first_letter)}
+    # The sort is case-sensitive: the items of a letter are not necessarily adjacent.
+    groups: dict[str, list[T]] = {}
+    for item in data:
+        groups.setdefault(first_letter(item), []).append(item)
+    return groups
 
 
 def do_any(seq: Iterable[Any], attribute: str | None = None) -> bool:
