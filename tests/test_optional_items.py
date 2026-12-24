@@ -38,6 +38,15 @@ def test_missing_optional_package_is_left_out(tmp_path):
     assert "gone" not in jinjafile.JinjaFile(p).filters_dict
 
 
+def test_missing_dotted_optional_package_is_left_out(tmp_path):
+    p = tmp_path / "items.toml"
+    p.write_text(
+        '[filters.gone]\nfn = "not_installed_pkg.func"\ngroup = "test"\n'
+        'required_packages = ["not_installed_pkg.submodule"]\n'
+    )
+    assert "gone" not in jinjafile.JinjaFile(p).filters_dict
+
+
 def test_builtin_items_resolve():
     """Every built-in item whose packages are installed points to an importable callable."""
     import pathlib
