@@ -99,3 +99,14 @@ def test_protocol_loader_in_choice_loader_falls_through():
     env = environment.Environment(loader=fsspecloaders.FsSpecProtocolPathLoader() | static)
     assert env.render_template("src") == "dict"
     assert env.render_template("foo://a") == "fa"
+
+
+def test_filesystem_loader_path_through_file_is_not_found(tmp_path: pathlib.Path):
+    import jinjarope
+
+    (tmp_path / "a").write_text("file")
+    loader = fsspecloaders.FsSpecFileSystemLoader(tmp_path.as_uri())
+    assert "a" in loader
+    assert "a/b" not in loader
+    env = environment.Environment(loader=loader | jinjarope.DictLoader({"a/b": "fallback"}))
+    assert env.render_template("a/b") == "fallback"

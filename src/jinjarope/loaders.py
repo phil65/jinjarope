@@ -57,9 +57,17 @@ class BaseLoader:
 
     def __contains__(self, path: str) -> bool:
         """Check whether given path is loadable by this loader."""
-        import upath
-
-        return upath.UPath(path).as_posix() in self.list_templates()
+        name = str(path)
+        # Not every loader can list its templates: try to load it (by its name as it is
+        # and, except for URLs, by the normalized path).
+        names = [name] if "://" in name else [name, pathlib.Path(name).as_posix()]
+        for candidate in dict.fromkeys(names):
+            try:
+                self.get_source(None, candidate)
+            except engine.TemplateNotFoundError, UnicodeDecodeError:
+                continue
+            return True
+        return False
 
     def __rtruediv__(self, path: str) -> PrefixLoader:
         return self.prefixed_with(path)
@@ -439,20 +447,23 @@ def from_json(
             case dict():
                 dct_copy = item.copy()
                 typ = dct_copy.pop("type")
-                mapping = dct_copy.pop("mapping", None)
                 prefix = dct_copy.pop("prefix", None)
-                kls = next(
-                    kls
-                    for kls in inspectfilters.list_subclasses(BaseLoader)
-                    if getattr(kls, "ID", None) == typ
-                )
-                if kls.ID == "prefix":
-                    mapping = {k: from_json(v) for k, v in mapping.items()}
-                    loader = kls(mapping)
-                elif prefix:
-                    loader = prefix / kls(**dct_copy)
-                else:
-                    loader = kls(**dct_copy)
+                classes = inspectfilters.list_subclasses(BaseLoader)
+                kls = next((kls for kls in classes if getattr(kls, "ID", None) == typ), None)
+                if kls is None:
+                    msg = f"Unknown loader type {typ!r}"
+                    raise ValueError(msg)
+                match typ:  # loaders wrapping other loaders
+                    case "prefix":
+                        mapping = {k: from_json(v) for k, v in dct_copy["mapping"].items()}
+                        dct_copy["mapping"] = mapping
+                    case "choice":
+                        dct_copy["loaders"] = [from_json(i) for i in dct_copy["loaders"]]
+                    case "rewrite":
+                        dct_copy["loader"] = from_json(dct_copy["loader"])
+                loader = kls(**dct_copy)
+                if prefix:
+                    loader = prefix / loader
             case _:
                 raise TypeError(item)
         loaders_list.append(loader)

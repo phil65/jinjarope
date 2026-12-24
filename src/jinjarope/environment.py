@@ -8,7 +8,6 @@ jinjarope loaders, JinjaFiles and plugin entry points.
 
 import enum
 import logging
-import pathlib
 import re
 import threading
 import types
@@ -327,9 +326,7 @@ class Environment(envbase.EnvironmentBase):
 
     def __contains__(self, template: str | os.PathLike[str]) -> bool:
         """Check whether the loader knows given template."""
-        if self.loader is None:
-            return False
-        return pathlib.Path(template).as_posix() in self.loader.list_templates()
+        return self.loader is not None and str(template) in self.loader
 
     def __getitem__(self, val: str) -> Template:
         """Return a template handle by name."""

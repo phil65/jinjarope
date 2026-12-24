@@ -85,14 +85,6 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     def list_templates(self) -> list[str]:
         return []
 
-    def __contains__(self, path: str) -> bool:
-        try:
-            self.get_source(None, path)
-        except engine.TemplateNotFoundError:
-            return False
-        else:
-            return True
-
     def __repr__(self) -> str:
         return utils.get_repr(self)
 
@@ -178,14 +170,6 @@ class FsSpecFileSystemLoader(loaders_.BaseLoader):
             for f in files
         ]
 
-    def __contains__(self, path: str) -> bool:
-        try:
-            self.get_source(None, path)
-        except engine.TemplateNotFoundError:
-            return False
-        else:
-            return True
-
     def get_source(
         self,
         environment: Any,
@@ -194,7 +178,7 @@ class FsSpecFileSystemLoader(loaders_.BaseLoader):
         try:
             with self.fs.open(template) as file:
                 src = file.read().decode()
-        except (FileNotFoundError, IsADirectoryError, ValueError) as e:
+        except _NOT_FOUND_ERRORS as e:
             # DirFileSystem raises ValueError for paths escaping its root.
             raise engine.TemplateNotFoundError(template) from e
         path = pathlib.Path(template).as_posix()

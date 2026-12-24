@@ -56,7 +56,8 @@ class NestedDictLoader(loaders.BaseLoader):
             for part in template.split("/"):
                 data = data[part]
             assert isinstance(data, str)
-        except (AssertionError, KeyError) as e:
+        except (AssertionError, KeyError, TypeError) as e:
+            # TypeError: a path through a template (a string)
             raise engine.TemplateNotFoundError(template) from e
         return data, None, lambda: True
 

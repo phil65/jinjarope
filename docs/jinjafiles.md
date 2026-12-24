@@ -76,7 +76,7 @@ template = """
 
 ### Defining loaders
 
-Every loader defined in TOML requires a `type` (the loader's `ID`: "filesystem", "package", "module", "dict", "nested_dict", "template_file", "fsspec", "fsspec_protocol_path", "rewrite", "prefix" or "choice"), which is mapped to the corresponding loader class. Every further keyword - value pair is passed to the constructor of that loader (`prefix` additionally wraps the loader in a PrefixLoader).
+Every loader defined in TOML requires a `type` (the loader's `ID`: "filesystem", "package", "dict", "nested_dict", "template_file", "fsspec", "fsspec_protocol_path", "rewrite", "prefix" or "choice"), which is mapped to the corresponding loader class. Every further keyword - value pair is passed to the constructor of that loader (`prefix` additionally wraps the loader in a PrefixLoader).
 
 ```toml
 [[loaders]]
