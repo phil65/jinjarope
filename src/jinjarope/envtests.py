@@ -184,7 +184,12 @@ def is_installed(package_name: str) -> bool:
     """
     import importlib.util
 
-    return bool(importlib.util.find_spec(package_name))
+    try:
+        return bool(importlib.util.find_spec(package_name))
+    except ModuleNotFoundError:
+        # find_spec imports a dotted name's parent package. A missing parent
+        # means the requested package is not installed, not that the check failed.
+        return False
 
 
 def is_env_var(env_var: str) -> bool:
