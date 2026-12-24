@@ -133,6 +133,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         Args:
             path: The path to list
             detail: If True, return a list of dictionaries, else return a list of paths
+                    (relative to the root, not to the listed directory)
             **kwargs: Additional arguments (unused)
 
         Returns:
@@ -183,7 +184,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         for template in relevant_templates:
             # Remove the path prefix and split the remaining path
             relative_path = template[len(f"{path}/") :].split("/", 1)[0]
-            items.add(relative_path)
+            items.add(f"{path}/{relative_path}")
 
         # Sort for consistent ordering
         sorted_items = sorted(items)
@@ -192,10 +193,9 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
             return [
                 {
                     "name": item,
-                    # If there's no extension or if it appears in the full paths
-                    # with something after it, it's a directory
+                    # If it appears in the full paths with something after it, it's a directory
                     "type": "directory"
-                    if ("." not in item or any(t.startswith(f"{path}/{item}/") for t in templates))
+                    if any(t.startswith(f"{item}/") for t in relevant_templates)
                     else "file",
                 }
                 for item in sorted_items
