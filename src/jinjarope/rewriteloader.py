@@ -18,14 +18,19 @@ class RewriteLoader(loaders_.BaseLoader):
 
     ID = "rewrite"
 
-    def __init__(self, loader: loaders_.BaseLoader, rewrite_fn: Callable[[str, str], str]) -> None:
+    def __init__(
+        self,
+        loader: loaders_.BaseLoader,
+        rewrite_fn: Callable[[str, str], str | None],
+    ) -> None:
         """Instanciate the RewriteLoader.
 
         Args:
             loader: The loader to rewrite / modify the templates from
             rewrite_fn: Callable to modify templates.
                         It gets called with two arguments (path and template text)
-                        and should return a (possibly modified) template text
+                        and should return a (possibly modified) template text, or None
+                        to keep the text
         """
         self.loader = loader
         self.rewrite_fn = rewrite_fn
@@ -52,7 +57,7 @@ class RewriteLoader(loaders_.BaseLoader):
         # Loaders without files (DictLoader, NestedDictLoader) give no filename.
         path = pathlib.Path(filename or template).as_posix()
         src = self.rewrite_fn(path, src)
-        return src or old_src, filename or template, uptodate
+        return old_src if src is None else src, filename or template, uptodate
 
     def list_templates(self) -> list[str]:
         return self.loader.list_templates()
