@@ -89,3 +89,17 @@ def test_code_block_after_a_list():
 )
 def test_shift_header_levels(text: str, shift: int, expected: str):
     assert mdfilters.shift_header_levels(text, shift) == expected
+
+
+def test_md_style_keeps_markup_outside_of_code():
+    assert mdfilters.md_style("x", bold=True, code=True) == "**`x`**"
+    result = mdfilters.md_style("x", size=3, italic=True, code=True)
+    assert result == "*<font size='3'>`x`</font>*"
+
+
+@pytest.mark.parametrize(
+    ("tooltip", "title"),
+    [("it is", "'it is'"), ("it's", '"it\'s"'), ('"it\'s"', '"&quot;it\'s&quot;"')],
+)
+def test_md_link_tooltip_with_quotes(tooltip: str, title: str):
+    assert mdfilters.md_link("Docs", "https://x.y", tooltip) == f"[Docs](https://x.y {title})"

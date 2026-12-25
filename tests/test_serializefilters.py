@@ -54,3 +54,18 @@ def test_merge_does_not_share_new_containers_with_source():
     result["new"]["b"].append(2)
     result["list"].append(2)
     assert source == {"new": {"b": [1]}, "list": [1]}
+
+
+def test_dig_keep_path_with_repeated_keys():
+    data = {"tool": {"poetry": {"tool": {"x": 1}}}}
+    result = serializefilters.dig(data, "tool", "poetry", "tool", keep_path=True)
+    assert result == {"tool": {"poetry": {"tool": {"x": 1}}}}
+    assert data == {"tool": {"poetry": {"tool": {"x": 1}}}}
+    data = {"a": {"b": {"a": "text"}}}
+    assert serializefilters.dig(data, "a", "b", "a", keep_path=True) == data
+
+
+@pytest.mark.parametrize("item", [1, None, "searching", ["search"]])
+def test_dig_skips_other_list_items(item):
+    data = {"plugins": [item, {"search": 2}]}
+    assert serializefilters.dig(data, "plugins", "search") == 2  # noqa: PLR2004

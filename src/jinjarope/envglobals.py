@@ -164,7 +164,7 @@ def match(obj: Any, mapping: dict[str | type, str] | None = None, **kwargs: Any)
         ```
     """
     # kwargs can only contain strs as keys, so we can perform simply getitem.
-    if kwargs and obj in kwargs:
+    if isinstance(obj, str) and obj in kwargs:
         return kwargs[obj]  # type: ignore[no-any-return]
 
     for k, v in (mapping or {}).items():
