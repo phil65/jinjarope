@@ -52,6 +52,30 @@ def test_code_block_detection(text: str, expected: str):
 
 
 @pytest.mark.parametrize(
+    "item",
+    [
+        "1. ```sh\n   pip install x\n   ```\n2. done",  # on the line of the marker
+        "- ~~~\n  # code\n  ~~~",
+        "- text\n\n  ```sh\n  # code\n",  # ends with the item
+        "-\t```\n\t# code\n\t```",
+        "* a\n  1. ```sh\n     x\n     ```\n  2. b",
+        "- a\n\n  ```\n  # code\n  ```\n\n- ```\n  # code",
+    ],
+)
+def test_code_blocks_in_list_items(item: str):
+    text = f"# Install\n\n{item}\n\n## Usage\n\n```\n# code\n```\n\n# API\nfoo\n"
+    expected = f"## Install\n\n{item}\n\n### Usage\n\n```\n# code\n```\n\n## API\nfoo\n"
+    assert mdfilters.shift_header_levels(text, 1) == expected
+    assert mdfilters.extract_header_section(text, "Usage") == "\n```\n# code\n```\n\n"
+    assert mdfilters.extract_header_section(text, "API") == "foo\n"
+
+
+def test_code_block_after_a_list():
+    text = "- a\n\n```\n# code\n- b\n```\n# T"
+    assert mdfilters.shift_header_levels(text, 1) == "- a\n\n```\n# code\n- b\n```\n## T"
+
+
+@pytest.mark.parametrize(
     ("text", "shift", "expected"),
     [
         ("# A\nx\n### B", 2, "### A\nx\n##### B"),

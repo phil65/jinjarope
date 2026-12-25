@@ -8,17 +8,39 @@ if TYPE_CHECKING:
 
 
 HEADER_REGEX = re.compile(r"^(#{1,6}) (.*)", flags=re.MULTILINE)
-# A block opens with at least three ` or ~ (no ` may follow ```: that's inline code) and
-# closes with at least as many of them, or at the end of the text.
-FENCED_CODE_REGEX = re.compile(
-    r"^ {0,3}(?P<fence>`{3,}+(?![^\n]*`)|~{3,}+).*?(?:^ {0,3}(?P=fence)[`~]*[ \t\r]*$|\Z)",
-    flags=re.MULTILINE | re.DOTALL,
-)
+# A code block opens with at least three ` or ~ (no ` may follow ```: that's inline code)
+# and closes with at least as many of them.
+FENCE_REGEX = re.compile(r" {0,3}(?P<fence>`{3,}(?!.*`)|~{3,})")
+LIST_ITEM_REGEX = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?=[^ ])| |$)")
 
 
 def _hide_code_blocks(markdown: str) -> str:
-    """Blank out fenced code blocks (same length, so positions stay valid)."""
-    return FENCED_CODE_REGEX.sub(lambda m: " " * len(m.group()), markdown)
+    """Blank out fenced code blocks (same length, so positions stay valid).
+
+    Not those in list items: an unindented line, such as a header, ends the item and with
+    it the block. A block outside a list ends at its closing fence or the end of the text.
+    """
+    lines = markdown.split("\n")
+    fence = ""  # of the block the line is in
+    item = 0  # where the text of the list item starts that the line is in
+    for i, original in enumerate(lines):
+        line = original.rstrip().expandtabs(4)
+        text = line.lstrip(" ")
+        indent = len(line) - len(text)
+        if fence:
+            lines[i] = " " * len(original)
+            if indent <= 3 and text.startswith(fence) and not text.strip(fence[0]):  # noqa: PLR2004
+                fence = ""
+        elif not text or (item and indent >= item):
+            continue
+        elif match := LIST_ITEM_REGEX.match(line):
+            item = match.end()
+        else:
+            item = 0
+            if match := FENCE_REGEX.match(line):
+                fence = match["fence"]
+                lines[i] = " " * len(original)
+    return "\n".join(lines)
 
 
 def md_link(
