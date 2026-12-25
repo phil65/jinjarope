@@ -264,7 +264,7 @@ class Environment(envbase.EnvironmentBase):
         self.filters: dict[str, Callable[..., Any]] = dict(compat.COMPAT_FILTERS)
         self.tests: dict[str, Callable[..., bool]] = dict(compat.COMPAT_TESTS)
         self.globals: dict[str, Any] = dict(compat.COMPAT_GLOBALS)
-        self._extra_files: set[str] = set()
+        self._extra_files: dict[str, str] = {}
         self._extra_paths: set[str] = set()
         self._lock = threading.Lock()
         self._native = minijinja.Environment(
@@ -321,6 +321,7 @@ class Environment(envbase.EnvironmentBase):
     def __setattr__(self, name: str, value: Any) -> None:
         if name in _SYNTAX_ATTRS:
             setattr(self._native, name, value)
+            self._native.clear_templates()  # compiled with the previous settings
         else:
             super().__setattr__(name, value)
 
@@ -349,6 +350,8 @@ class Environment(envbase.EnvironmentBase):
     @loader.setter
     def loader(self, value: loaders.BaseLoader | None) -> None:
         self._loader = value
+        self._extra_files = {}
+        self._extra_paths = set()
         self._loader_changed()
 
     @property
@@ -385,6 +388,7 @@ class Environment(envbase.EnvironmentBase):
     def _apply_envconfig(self, cfg: envconfig.EnvConfig) -> None:
         for attr in _SYNTAX_ATTRS:
             setattr(self._native, attr, getattr(cfg, attr))
+        self._native.clear_templates()  # compiled with the previous settings
         self._check_newline_sequence(cfg.newline_sequence)
         self.set_undefined(cfg.undefined)
 
@@ -468,7 +472,8 @@ class Environment(envbase.EnvironmentBase):
             kwargs: Further extra variables for rendering
 
         Raises:
-            TemplateSyntaxError: The string is no valid template
+            TemplateSyntaxError: The string (or a template it includes) is no valid template
+            TemplateNotFoundError: The string includes / extends / imports an unknown template
             TemplateRenderError: Rendering failed (the original error is the `__cause__`)
         """
         variables = (variables or {}) | kwargs
@@ -476,6 +481,8 @@ class Environment(envbase.EnvironmentBase):
         try:
             return self._native.render_str(string, **context)
         except minijinja.TemplateError as e:
+            if e.kind == "TemplateNotFound":
+                raise _not_found_error(e, _STRING_NAME) from e
             if e.kind == "SyntaxError":
                 msg = f"Error when evaluating \n{string}\n (extra globals: {variables})"
                 raise engine.TemplateSyntaxError(msg) from e
@@ -504,8 +511,11 @@ class Environment(envbase.EnvironmentBase):
             kwargs: Further extra variables for rendering
 
         Raises:
-            TemplateNotFoundError: The loader doesn't know the template
+            TemplateNotFoundError: The loader doesn't know the template (or one it includes)
             BlockNotFoundError: The template has no block with given name
+            TemplateSyntaxError: The template is not valid
+            TemplateRenderError: Rendering failed. Exceptions raised by Python functions and
+                filters are not converted.
         """
         variables = (variables or {}) | kwargs
         context = self._sync() | variables
@@ -521,17 +531,21 @@ class Environment(envbase.EnvironmentBase):
                 native.block_end_string,
                 native.comment_start_string,
                 native.comment_end_string,
+                trim_blocks=native.trim_blocks,
+                lstrip_blocks=native.lstrip_blocks,
             )
             if block is None:
                 raise BlockNotFoundError(block_name, template_name)
+            if block.endswith("\n") and not native.keep_trailing_newline:
+                block += "\n"  # the last line break of a source gets dropped
             return native.render_str(block, template_name, **context)
         except minijinja.TemplateError as e:
             if e.kind == "TemplateNotFound":
-                # the template itself or one it includes / extends / imports
-                names = re.findall(r"""template ['"](.+?)['"]""", e.message)
-                name = names[0] if names else template_name
-                raise engine.TemplateNotFoundError(name, str(e)) from e
-            raise
+                raise _not_found_error(e, template_name) from e
+            msg = f"Error in template {template_name!r}: {e}"
+            if e.kind == "SyntaxError":
+                raise engine.TemplateSyntaxError(msg) from e
+            raise engine.TemplateRenderError(msg) from e
 
     def get_source(self, template_name: str) -> str:
         """Return the source of a template of the loader.
@@ -557,6 +571,12 @@ class Environment(envbase.EnvironmentBase):
 MiniJinjaEnvironment = Environment
 
 
+def _not_found_error(e: minijinja.TemplateError, name: str) -> engine.TemplateNotFoundError:
+    # the template itself or one it includes / extends / imports
+    names = re.findall(r"""template ['"](.+?)['"]""", e.message)
+    return engine.TemplateNotFoundError(names[0] if names else name, str(e))
+
+
 def extract_block(
     source: str,
     block_name: str,
@@ -564,12 +584,16 @@ def extract_block(
     block_end: str = "%}",
     comment_start: str = "{#",
     comment_end: str = "#}",
+    *,
+    trim_blocks: bool = False,
+    lstrip_blocks: bool = False,
 ) -> str | None:
     """Return the source inside `{% block <block_name> %}` ... `{% endblock %}`.
 
     Nested blocks count (the matching `endblock` is found), tags inside comments and
     `raw` blocks don't. Whitespace control of the block's own tags (`-%}` / `{%-`)
-    gets applied to the returned source. `None` if there is no such block.
+    gets applied to the returned source, like the `trim_blocks` / `lstrip_blocks`
+    settings. `None` if there is no such block.
 
     minijinja's Python API can't render a single block, so `render_template` renders
     this source instead: definitions outside the block (`set`, `import`, macros)
@@ -587,21 +611,25 @@ def extract_block(
     )
     depth = 0
     begin: int | None = None
-    strip_start = False
+    start_control = ""
     for match in tag.finditer(scan):
         if match.group("name") is not None:
             if begin is None and match.group("name") == block_name:
                 begin, depth = match.end(), 0
-                strip_start = match.group("rws") == "-"
+                start_control = match.group("rws")
             elif begin is not None:
                 depth += 1
         elif begin is not None:
             if depth == 0:
                 content = source[begin : match.start()]
-                if strip_start:
-                    content = content.lstrip()
                 if match.group("lws") == "-":
                     content = content.rstrip()
+                elif lstrip_blocks and not match.group("lws"):
+                    content = re.sub(r"(?<=\n)[ \t]+\Z", "", content)
+                if start_control == "-":
+                    content = content.lstrip()
+                elif trim_blocks and not start_control:
+                    content = re.sub(r"\A\r?\n", "", content)
                 return content
             depth -= 1
     return None

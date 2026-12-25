@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     import contextlib
     import os
 
-    from jinjarope import loaders, undefined as undefined_
+    from jinjarope import jinjafile, loaders, undefined as undefined_
 
 
 type EngineName = Literal["minijinja"]
@@ -122,7 +122,7 @@ class TemplateEngine(Protocol):
 
     def load_jinja_file(
         self,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | jinjafile.JinjaFile,
         scope_prefix: str = "",
         load_filters: bool = True,
         load_tests: bool = True,

@@ -42,7 +42,7 @@ class EnvironmentBase:
     tests: dict[str, Callable[..., bool]]
     globals: dict[str, Any]
     loader: loaders.BaseLoader | None
-    _extra_files: set[str]
+    _extra_files: dict[str, str]
     _extra_paths: set[str]
 
     def render_string(
@@ -120,7 +120,7 @@ class EnvironmentBase:
 
     def load_jinja_file(
         self,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | jinjafile.JinjaFile,
         scope_prefix: str = "",
         load_filters: bool = True,
         load_tests: bool = True,
@@ -135,7 +135,7 @@ class EnvironmentBase:
         Settings the file doesn't contain keep their current value.
 
         Args:
-            path: The path to the JinjaFile
+            path: The path to the JinjaFile, or a `JinjaFile`
             scope_prefix: Optional prefix to add to all tests / filters / functions
             load_filters: Whether to load filters from the JinjaFile
             load_tests: Whether to load tests from the JinjaFile
@@ -144,8 +144,12 @@ class EnvironmentBase:
                 it has a `config` section)
             load_loader: Whether to load the Loader from the JinjaFile
         """
-        file = jinjafile.JinjaFile(path)
-        filters, tests, functions = jinjafile.load_items(path)
+        if isinstance(path, jinjafile.JinjaFile):
+            file = path
+            filters, tests, functions = file.filters_dict, file.tests_dict, file.functions_dict
+        else:
+            file = jinjafile.JinjaFile(path)
+            filters, tests, functions = jinjafile.load_items(path)
         if load_filters:
             self.filters.update({f"{scope_prefix}{k}": v for k, v in filters.items()})
         if load_tests:
@@ -175,12 +179,11 @@ class EnvironmentBase:
         """
         # we keep track of already added extra files to not add things multiple times.
         file = str(file)
-        if file in self._extra_files:
-            return
-        self._extra_files.add(file)
         content = envglobals.load_file_cached(file)
-        new_loader = loaders.DictLoader({file: content})
-        self._add_loader(new_loader)
+        if self._extra_files.get(file) == content:
+            return
+        self._add_loader(loaders.DictLoader({file: content}))
+        self._extra_files[file] = content
 
     def add_template_path(self, *path: str | os.PathLike[str]) -> None:
         """Add a new template path during runtime.
@@ -196,15 +199,15 @@ class EnvironmentBase:
         for p in [os.fspath(i) for i in path]:
             if p in self._extra_paths:
                 continue
+            self._add_loader(loaders.FileSystemLoader(p))
             self._extra_paths.add(p)
-            new_loader = loaders.FileSystemLoader(p)
-            self._add_loader(new_loader)
 
     def _add_loader(
         self,
         new_loader: loaders.BaseLoader | dict[str, str] | str | os.PathLike[str],
     ) -> None:
         """Add a new loader to the current environment."""
+        extra_files, extra_paths = self._extra_files, self._extra_paths
         match new_loader:
             case dict():
                 new_loader = loaders.DictLoader(new_loader)
@@ -218,6 +221,8 @@ class EnvironmentBase:
                 self.loader = new_loader
             case _:
                 self.loader = loaders.ChoiceLoader(loaders=[new_loader, self.loader])
+        # The new loader still knows them
+        self._extra_files, self._extra_paths = extra_files, extra_paths
 
     def render_condition(
         self,
