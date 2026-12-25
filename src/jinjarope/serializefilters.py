@@ -63,7 +63,7 @@ def dig(
         elif dig_yaml_lists and isinstance(data, list):
             # this part is for yaml-style listitems
             for idx in data:
-                if i in idx and isinstance(idx, dict):
+                if isinstance(idx, dict) and i in idx:
                     data = idx[i]
                     break
                 if isinstance(idx, str) and idx == i:
@@ -75,12 +75,9 @@ def dig(
             return None
     if not keep_path:
         return data
-    result: dict[str, Any] = {}
-    new = result
-    for sect in sections:
-        result[sect] = data if sect == sections[-1] else {}
-        result = result[sect]
-    return new
+    for section in reversed(sections):
+        data = {section: data}
+    return data
 
 
 @overload

@@ -213,9 +213,12 @@ def resolve[T](
             raise ValueError(msg)
         modules = module.split(".")
         names.pop(0)
-        while not name[0]:
+        while names and not names[0]:
             modules.pop()
             names.pop(0)
+            if not modules:
+                msg = f"relative name {name!r} goes beyond the base module {module!r}"
+                raise ValueError(msg)
         names = modules + names
 
     used = names.pop(0)

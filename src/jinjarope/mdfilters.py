@@ -60,6 +60,8 @@ def md_link(
     if not link:
         return text or ""
     tt = f" '{tooltip}'" if tooltip else ""
+    if tooltip and "'" in tooltip:
+        tt = f' "{tooltip.replace('"', "&quot;")}"'
     return f"[{text or link}]({link}{tt})"
 
 
@@ -127,14 +129,14 @@ def md_style(
     """
     if not text:
         return text or ""
+    if code:  # first: markup inside of code is shown as text
+        text = f"`{text}`"
     if size:
         text = f"<font size='{size}'>{text}</font>"
     if bold:
         text = f"**{text}**"
     if italic:
         text = f"*{text}*"
-    if code:
-        text = f"`{text}`"
     if align:
         text = f"<p style='text-align: {align};'>{text}</p>"
     return text

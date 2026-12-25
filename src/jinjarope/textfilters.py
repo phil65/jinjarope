@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Any
 from jinjarope import utils
 
 
-CASE_PATTERN = re.compile(r"(?<!^)(?=[A-Z])")
+# someText, HTMLParser, Some Text
+CASE_PATTERN = re.compile(
+    r"(?<=[^\W_A-Z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][^\W\d_A-Z])|(?<=\S)\s+(?=\S)"
+)
 
 
 if TYPE_CHECKING:
