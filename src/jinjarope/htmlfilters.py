@@ -3,11 +3,12 @@ import functools
 import logging
 import posixpath
 import re
+import textwrap
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
     from xml.etree import ElementTree as ET
 
 
@@ -102,21 +103,21 @@ def format_js_map(mapping: dict[str, Any] | str, indent: int = 4) -> str:
         mapping: Dictionary to dump
         indent: The amount of indentation for the key-value pairs
     """
+    import json
+
     import anyenv
 
     dct = anyenv.load_json(mapping) if isinstance(mapping, str) else mapping
     rows: list[str] = []
     indent_str = " " * indent
     for k, v in dct.items():
-        match v:
-            case bool():
-                rows.append(f"{indent_str}{k}: {str(v).lower()},")
-            case dict():
-                rows.append(f"{indent_str}{k}: {format_js_map(v)},")
-            case None:
-                rows.append(f"{indent_str}{k}: null,")
-            case _:
-                rows.append(f"{indent_str}{k}: {v!r},")
+        is_identifier = re.fullmatch(r"[A-Za-z_$][\w$]*", str(k))
+        key = k if is_identifier else json.dumps(str(k), ensure_ascii=False)
+        if isinstance(v, dict):
+            value = format_js_map(v, indent).replace("\n", f"\n{indent_str}")
+        else:
+            value = json.dumps(v, ensure_ascii=False, default=str)
+        rows.append(f"{indent_str}{key}: {value},")
     row_str = "\n" + "\n".join(rows) + "\n"
     return f"{{{row_str}}}"
 
@@ -127,10 +128,12 @@ def svg_to_data_uri(svg: str) -> str:
     Args:
         svg: The svg to wrap into a data URL
     """
+    from urllib.parse import quote
+
     if not isinstance(svg, str):
         msg = "Invalid type: %r"
         raise TypeError(msg, type(svg))
-    return f"url('data:image/svg+xml;charset=utf-8,{svg}')"
+    return f"url('data:image/svg+xml;charset=utf-8,{quote(svg)}')"
 
 
 def clean_svg(text: str) -> str:
@@ -141,41 +144,43 @@ def clean_svg(text: str) -> str:
     Args:
         text: The text to cleanup / filter
     """
-    text = re.sub(r"<\?xml version.*\?>\s*", "", text, flags=re.DOTALL)
-    text = re.sub(r"<!DOCTYPE svg.*?>", "", text, flags=re.DOTALL)
+    text = re.sub(r"<\?xml version.*?\?>\s*", "", text, flags=re.DOTALL)
+    # [...]: declarations inside the doctype, with ">" of their own
+    text = re.sub(r"<!DOCTYPE svg[^>\[]*(\[.*?\]\s*)?>", "", text, flags=re.DOTALL)
     return text.strip()
 
 
 def format_css_rule(dct: Mapping[str, Any]) -> str:
     """Format a nested dictionary as CSS rule.
 
-    Mapping must be of shape {".a": {"b": "c"}}
+    Mapping must be of shape {".a": {"b": "c"}}. The rules keep the order of the mapping.
+    Rules inside at-rules ({"@media print": {".a": {"b": "c"}}}) become a nested block.
 
     Args:
         dct: The mapping to convert to CSS text
     """
-    data: dict[str, list[str]] = {}
-
-    def _parse(obj: Mapping[str, Any], selector: str = "") -> None:
-        for key, value in obj.items():
-            if hasattr(value, "items"):
-                rule = selector + " " + key
-                data[rule] = []
-                _parse(value, rule)
-
-            else:
-                prop = data[selector]
-                prop.append(f"\t{key}: {value};\n")
-
-    _parse(dct)
-    string = ""
-    for key, value in sorted(data.items()):
-        if data[key]:
-            string += key[1:] + " {\n" + "".join(value) + "}\n\n"
-    return string
+    return "".join(_iter_css_rules(dct))
 
 
-@functools.lru_cache
+def _iter_css_rules(dct: Mapping[str, Any], selector: str = "") -> Iterator[str]:
+    """Yield the rules for the properties of a selector and for everything nested in it."""
+    properties = [f"\t{k}: {v};\n" for k, v in dct.items() if not hasattr(v, "items")]
+    if properties and not selector:
+        msg = f"CSS properties without a selector: {''.join(properties)}"
+        raise ValueError(msg)
+    if properties:
+        yield f"{selector} {{\n{''.join(properties)}}}\n\n"
+    for key, value in dct.items():
+        if not hasattr(value, "items"):
+            continue
+        if not key.startswith("@"):
+            yield from _iter_css_rules(value, f"{selector} {key}".strip())
+        elif not selector and not any(hasattr(v, "items") for v in value.values()):
+            yield from _iter_css_rules(value, key)  # @font-face, @page
+        elif rules := "".join(_iter_css_rules(value, selector)):
+            yield f"{key} {{\n{textwrap.indent(rules.rstrip(), '\t')}\n}}\n\n"
+
+
 def format_xml(
     str_or_elem: str | ET.Element,
     indent: str | int = "  ",
@@ -196,10 +201,13 @@ def format_xml(
         add_declaration: whether a XML declaration should be printed
                          (applies when mode is "xml")
     """
+    import copy
     from xml.etree import ElementTree as ET
 
     if isinstance(str_or_elem, str):
         str_or_elem = ET.fromstring(str_or_elem)
+    else:
+        str_or_elem = copy.deepcopy(str_or_elem)  # ET.indent changes it
     space = indent if isinstance(indent, str) else indent * " "
     ET.indent(str_or_elem, space=space, level=level)
     return ET.tostring(
@@ -349,7 +357,7 @@ def normalize_url(path: str, url: str | None = None, base: str = "") -> str:
         return path
     if url is None:
         return posixpath.join(base, path)
-    result = relative_url(url, path)
+    result = relative_url_mkdocs(path, url)
     if relative_level > 0:
         result = "../" * relative_level + result
     return result
