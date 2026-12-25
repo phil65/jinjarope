@@ -47,5 +47,17 @@ def test_undefined_option_overrides_jinja_file(tmp_path):
         runner.invoke(cli.cli, args[:2], catch_exceptions=False)
 
 
+def test_wrong_options_give_short_errors(tmp_path):
+    template = tmp_path / "template.jinja"
+    template.write_text("{{ x }}")
+    config = tmp_path / "config.toml"
+    config.touch()
+    for args in (["-j", str(config)], ["-i", str(template), "-u", "loose"]):
+        result = CliRunner().invoke(cli.cli, args, env={"COLUMNS": "200"})
+        assert result.exit_code == 2  # noqa: PLR2004
+        assert "-u" in result.output or "-i" in result.output
+        assert isinstance(result.exception, SystemExit)
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
