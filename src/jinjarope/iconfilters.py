@@ -229,7 +229,7 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "class": {"icon": "logos:java", "color": "#007396"},
     "jar": {"icon": "logos:java", "color": "#007396"},
     "gradle": {"icon": "logos:gradle", "color": "#02303A"},
-    "groovy": {"icon": "logos:groovy", "color": "#4298B8"},
+    "groovy": {"icon": "vscode-icons:file-type-groovy", "color": "#4298B8"},
     "kt": {"icon": "logos:kotlin", "color": "#7F52FF"},
     "kts": {"icon": "logos:kotlin", "color": "#7F52FF"},
     "scala": {"icon": "logos:scala", "color": "#DC322F"},
@@ -276,7 +276,7 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "vue": {"icon": "logos:vue", "color": "#4FC08D"},
     "svelte": {"icon": "logos:svelte-icon", "color": "#FF3E00"},
     "astro": {"icon": "logos:astro", "color": "#FF5D01"},
-    "liquid": {"icon": "logos:liquid", "color": "#7AB55C"},
+    "liquid": {"icon": "vscode-icons:file-type-liquid", "color": "#7AB55C"},
     "pug": {"icon": "logos:pug", "color": "#A86454"},
     "jade": {"icon": "logos:pug", "color": "#A86454"},
     # Shell and Scripts
@@ -284,9 +284,9 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "bash": {"icon": "logos:bash-icon", "color": "#4EAA25"},
     "zsh": {"icon": "logos:terminal", "color": "#4EAA25"},
     "fish": {"icon": "logos:terminal", "color": "#4EAA25"},
-    "ps1": {"icon": "logos:powershell", "color": "#5391FE"},
-    "psm1": {"icon": "logos:powershell", "color": "#5391FE"},
-    "psd1": {"icon": "logos:powershell", "color": "#5391FE"},
+    "ps1": {"icon": "vscode-icons:file-type-powershell", "color": "#5391FE"},
+    "psm1": {"icon": "vscode-icons:file-type-powershell-psm", "color": "#5391FE"},
+    "psd1": {"icon": "vscode-icons:file-type-powershell-psd", "color": "#5391FE"},
     "bat": {"icon": "vscode-icons:file-type-bat", "color": "#C1F12E"},
     "cmd": {"icon": "vscode-icons:file-type-bat", "color": "#C1F12E"},
     # Data Formats
@@ -296,7 +296,7 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "yaml": {"icon": "vscode-icons:file-type-yaml", "color": "#CB171E"},
     "yml": {"icon": "vscode-icons:file-type-yaml", "color": "#CB171E"},
     "xml": {"icon": "vscode-icons:file-type-xml", "color": "#0D47A1"},
-    "plist": {"icon": "vscode-icons:file-type-plist", "color": "#0D47A1"},
+    "plist": {"icon": "vscode-icons:file-type-xml", "color": "#0D47A1"},
     "csv": {"icon": "vscode-icons:file-type-csv", "color": "#217346"},
     "tsv": {"icon": "vscode-icons:file-type-csv", "color": "#217346"},
     "sql": {"icon": "vscode-icons:file-type-sql", "color": "#CC2927"},
@@ -307,7 +307,7 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     # Documentation
     "md": {"icon": "logos:markdown", "color": "#000000"},
     "mdx": {"icon": "logos:markdown", "color": "#000000"},
-    "rst": {"icon": "vscode-icons:file-type-rst", "color": "#000000"},
+    "rst": {"icon": "vscode-icons:file-type-rest", "color": "#000000"},
     "txt": {"icon": "vscode-icons:file-type-text", "color": "#000000"},
     "pdf": {"icon": "vscode-icons:file-type-pdf2", "color": "#FB1F1F"},
     "doc": {"icon": "vscode-icons:file-type-word", "color": "#2B579A"},
@@ -316,16 +316,16 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "rtf": {"icon": "vscode-icons:file-type-word", "color": "#2B579A"},
     "tex": {"icon": "vscode-icons:file-type-tex", "color": "#3D6117"},
     "latex": {"icon": "vscode-icons:file-type-tex", "color": "#3D6117"},
-    "wiki": {"icon": "vscode-icons:file-type-wiki", "color": "#000000"},
+    "wiki": {"icon": "vscode-icons:file-type-wikitext", "color": "#000000"},
     # Configuration Files
     "toml": {"icon": "vscode-icons:file-type-toml", "color": "#000000"},
     "ini": {"icon": "vscode-icons:file-type-config", "color": "#000000"},
     "conf": {"icon": "vscode-icons:file-type-config", "color": "#000000"},
     "cfg": {"icon": "vscode-icons:file-type-config", "color": "#000000"},
-    "env": {"icon": "vscode-icons:file-type-env", "color": "#000000"},
-    "properties": {"icon": "vscode-icons:file-type-properties", "color": "#000000"},
-    "prop": {"icon": "vscode-icons:file-type-properties", "color": "#000000"},
-    "settings": {"icon": "vscode-icons:file-type-settings", "color": "#000000"},
+    "env": {"icon": "vscode-icons:file-type-dotenv", "color": "#000000"},
+    "properties": {"icon": "vscode-icons:file-type-config", "color": "#000000"},
+    "prop": {"icon": "vscode-icons:file-type-config", "color": "#000000"},
+    "settings": {"icon": "vscode-icons:file-type-config", "color": "#000000"},
     "editorconfig": {"icon": "vscode-icons:file-type-editorconfig", "color": "#000000"},
     "babelrc": {"icon": "logos:babel", "color": "#F9DC3E"},
     "eslintrc": {"icon": "logos:eslint", "color": "#4B32C3"},
@@ -350,7 +350,7 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "gemfile": {"icon": "logos:ruby", "color": "#CC342D"},
     "gemfile.lock": {"icon": "logos:ruby", "color": "#CC342D"},
     "makefile": {"icon": "vscode-icons:file-type-makefile", "color": "#000000"},
-    "cmake": {"icon": "logos:cmake", "color": "#064F8C"},
+    "cmake": {"icon": "vscode-icons:file-type-cmake", "color": "#064F8C"},
     "rakefile": {"icon": "logos:ruby", "color": "#CC342D"},
     # Version Control
     "git": {"icon": "logos:git-icon", "color": "#F05032"},
@@ -359,7 +359,7 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "gitmodules": {"icon": "logos:git-icon", "color": "#F05032"},
     "hg": {"icon": "logos:mercurial", "color": "#999999"},
     "hgignore": {"icon": "logos:mercurial", "color": "#999999"},
-    "svn": {"icon": "vscode-icons:file-type-svn", "color": "#809CC9"},
+    "svn": {"icon": "vscode-icons:file-type-subversion", "color": "#809CC9"},
     # Images and Media
     "png": {"icon": "vscode-icons:file-type-image", "color": "#FFB13B"},
     "jpg": {"icon": "vscode-icons:file-type-image", "color": "#FFB13B"},
@@ -379,13 +379,13 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "webm": {"icon": "vscode-icons:file-type-video", "color": "#FF8A65"},
     # Archives and Compression
     "zip": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
-    "rar": {"icon": "vscode-icons:file-type-rar", "color": "#FFA000"},
+    "rar": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
     "7z": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
-    "tar": {"icon": "vscode-icons:file-type-tar", "color": "#FFA000"},
+    "tar": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
     "gz": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
     "bz2": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
     "xz": {"icon": "vscode-icons:file-type-zip", "color": "#FFA000"},
-    "iso": {"icon": "vscode-icons:file-type-iso", "color": "#FFA000"},
+    "iso": {"icon": "vscode-icons:file-type-binary", "color": "#FFA000"},
     # Fonts
     "ttf": {"icon": "vscode-icons:file-type-font", "color": "#FF5252"},
     "otf": {"icon": "vscode-icons:file-type-font", "color": "#FF5252"},
@@ -394,11 +394,11 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     "eot": {"icon": "vscode-icons:file-type-font", "color": "#FF5252"},
     # 3D and Design
     "blend": {"icon": "logos:blender", "color": "#F5792A"},
-    "obj": {"icon": "vscode-icons:file-type-3d", "color": "#3B3B3B"},
-    "stl": {"icon": "vscode-icons:file-type-3d", "color": "#3B3B3B"},
-    "fbx": {"icon": "vscode-icons:file-type-3d", "color": "#3B3B3B"},
-    "dae": {"icon": "vscode-icons:file-type-3d", "color": "#3B3B3B"},
-    "3ds": {"icon": "vscode-icons:file-type-3d", "color": "#3B3B3B"},
+    "obj": {"icon": "carbon:cube", "color": "#3B3B3B"},
+    "stl": {"icon": "carbon:cube", "color": "#3B3B3B"},
+    "fbx": {"icon": "carbon:cube", "color": "#3B3B3B"},
+    "dae": {"icon": "carbon:cube", "color": "#3B3B3B"},
+    "3ds": {"icon": "carbon:cube", "color": "#3B3B3B"},
     "psd": {"icon": "logos:adobe-photoshop", "color": "#31A8FF"},
     "ai": {"icon": "logos:adobe-illustrator", "color": "#FF9A00"},
     "sketch": {"icon": "logos:sketch", "color": "#F7B500"},
@@ -406,10 +406,10 @@ ICONIFY_ICONS: Final[dict[str, AsciiIconMapping]] = {
     # Others
     "lock": {"icon": "carbon:locked", "color": "#000000"},
     "log": {"icon": "vscode-icons:file-type-log", "color": "#000000"},
-    "bak": {"icon": "vscode-icons:file-type-backup", "color": "#000000"},
-    "tmp": {"icon": "vscode-icons:file-type-temp", "color": "#000000"},
-    "swp": {"icon": "vscode-icons:file-type-temp", "color": "#000000"},
-    "desktop": {"icon": "vscode-icons:file-type-linux", "color": "#000000"},
+    "bak": {"icon": "carbon:data-backup", "color": "#000000"},
+    "tmp": {"icon": "carbon:document-blank", "color": "#000000"},
+    "swp": {"icon": "carbon:document-blank", "color": "#000000"},
+    "desktop": {"icon": "logos:linux-tux", "color": "#000000"},
 }
 
 
@@ -431,8 +431,8 @@ def get_path_icon(path: str | os.PathLike[str]) -> str:
         return {"icon": "vscode-icons:default-folder", "color": "#90A4AE"}["icon"]
 
     # Special cases for specific filenames
-    if path_obj.name.lower() in ICONIFY_ICONS:
-        return ICONIFY_ICONS[path_obj.name.lower()]["icon"]
+    if (name := path_obj.name.lower().removeprefix(".")) in ICONIFY_ICONS:
+        return ICONIFY_ICONS[name]["icon"]
 
     # Handle files by extension
     extension = path_obj.suffix.lower().lstrip(".")
@@ -553,21 +553,27 @@ def get_pyconify_key(icon: str) -> str:
     Args:
         icon: The string which should be converted to a pyconify key.
     """
+    icon = icon.strip()
+    is_slug = icon.startswith(":")
     for k, v in icons.PYCONIFY_TO_PREFIXES.items():
-        path = f"{v.replace('-', '/')}/"
-        icon = icon.replace(path, f"{k}:")
-        icon = icon.replace(f":{v}-", f"{k}:")
+        icon = icon.replace(f"{v.replace('-', '/')}/", f"{k}:")
     icon = icon.strip(":")
-    mapping = {k: v[0] for k, v in icons._get_collection_map().items()}
-    for prefix in mapping:
-        if icon.startswith(f"{prefix}-"):
-            icon = icon.replace(f"{prefix}-", f"{prefix}:")
-            break
-    if (count := icon.count(":")) > 1:
-        icon = icon.replace(":", "-", count - 1)
-    if ":" not in icon:
-        icon = f"mdi:{icon}"
-    return icon
+    if (count := icon.count(":")) > 0:
+        return icon.replace(":", "-", count - 1)
+    # Set names can start with the name of another set: "fluent", "fluent-emoji"
+    keys = [
+        f"{collection}:{icon.removeprefix(f'{prefix}-')}"
+        for collection, prefixes in icons._get_collection_map().items()
+        for prefix in prefixes
+        if icon.startswith(f"{prefix}-")
+    ]
+    keys.sort(key=len)
+    default = f"mdi:{icon}"
+    if keys and not is_slug and icons._get_slug_keys().get(f":mdi-{icon}:") == default:
+        return default
+    if len(keys) > 1:
+        return icons._get_slug_keys().get(f":{icon}:", keys[0])
+    return keys[0] if keys else default
 
 
 def get_path_ascii_icon(path: AnyPath) -> str:
@@ -593,7 +599,7 @@ def get_path_ascii_icon(path: AnyPath) -> str:
 
     # Handle hidden files (Unix-style)
     if path_obj.name.startswith("."):
-        return AsciiIcon.HIDDEN
+        return EXTENSION_MAP.get(path_obj.name.lower(), AsciiIcon.HIDDEN)
 
     # Get extension and return corresponding icon or default
     extension = path_obj.suffix.lower()
