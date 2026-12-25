@@ -2,8 +2,9 @@ import annotationlib
 import datetime as dt
 import functools
 import inspect
-import itertools
+import io
 import re
+import tokenize
 from typing import TYPE_CHECKING, Any
 
 from jinjarope import utils
@@ -106,18 +107,46 @@ def extract_body(src: str) -> str:
     Args:
         src: Source code to extract the body from
     """
-    # see https://stackoverflow.com/questions/38050649
     lines = src.split("\n")
-    src_lines = itertools.dropwhile(lambda x: x.strip().startswith("@"), lines)
-    line = next(src_lines).strip()
-    if not line.startswith(("def ", "class ")):
-        return line.rsplit(":")[-1].strip()
-    if not line.endswith(":"):
-        for line in src_lines:
-            line = line.strip()
-            if line.endswith(":"):
-                break
-    return "".join(src_lines)
+    if (end := _find_signature_end(src)) is None:  # e.g. the line of a lambda
+        first = next((i for i in lines if not i.strip().startswith("@")), "")
+        return first.strip().rsplit(":")[-1].strip()
+    line_no, column = end
+    body = lines[line_no:]
+    rest = lines[line_no - 1][column:].strip()
+    if rest and not rest.startswith("#"):  # def fn(): return 1
+        body.insert(0, rest)
+    return "\n".join(body).rstrip("\n")
+
+
+def _find_signature_end(src: str) -> tuple[int, int] | None:
+    """Return line number and column behind the colon of the first def / class statement."""
+    depth = 0
+    in_decorator = in_signature = False
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(src).readline):
+            if token.type == tokenize.NEWLINE:
+                in_decorator = False
+            if in_decorator or token.type not in {tokenize.OP, tokenize.NAME}:
+                continue
+            match token.string:
+                case "(" | "[" | "{":
+                    depth += 1
+                case ")" | "]" | "}":
+                    depth -= 1
+                case ":" if in_signature and not depth:
+                    return token.end
+                case "def" | "class":
+                    in_signature = True
+                case "@" if not in_signature:
+                    in_decorator = True
+                case "async":
+                    pass
+                case _ if not in_signature:
+                    return None
+    except SyntaxError, tokenize.TokenError:
+        pass
+    return None
 
 
 def _get_signature(
