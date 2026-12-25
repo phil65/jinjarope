@@ -3,8 +3,6 @@ import os
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-import upathtools
-
 from jinjarope import engine, envglobals, loaders as loaders_, utils
 
 
@@ -13,8 +11,6 @@ if TYPE_CHECKING:
 
     import fsspec  # type: ignore[import-untyped]
 
-
-_template_cache: dict[str, str] = {}
 
 # Errors meaning "this name is no readable file" (a directory, a path through a file,
 # an unknown protocol): the template is not found, a ChoiceLoader tries the next loader.
@@ -27,13 +23,6 @@ def _not_found(template: str, error: Exception) -> engine.TemplateNotFoundError:
     if isinstance(error, PermissionError) and not os.path.isdir(template):  # noqa: PTH112
         raise error
     return engine.TemplateNotFoundError(template)
-
-
-async def get_template(path: str) -> str:
-    # Cache the result, not the coroutine: a coroutine can only be awaited once.
-    if path not in _template_cache:
-        _template_cache[path] = await upathtools.read_path(path)
-    return _template_cache[path]
 
 
 class FsSpecProtocolPathLoader(loaders_.BaseLoader):
@@ -65,6 +54,8 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
     ) -> tuple[str, str, Callable[[], bool] | None]:
         try:
             src = envglobals.load_file_cached(template)
+        except UnicodeDecodeError:
+            raise  # a ValueError, but the file exists
         except (*_NOT_FOUND_ERRORS, PermissionError) as e:
             raise _not_found(template, e) from e
         path = pathlib.Path(template).as_posix()
@@ -75,12 +66,7 @@ class FsSpecProtocolPathLoader(loaders_.BaseLoader):
         environment: Any,
         template: str,
     ) -> tuple[str, str, Callable[[], bool] | None]:
-        try:
-            src = await get_template(template)
-        except (*_NOT_FOUND_ERRORS, PermissionError) as e:
-            raise _not_found(template, e) from e
-        path = pathlib.Path(template).as_posix()
-        return src, path, lambda: True
+        return await asyncio.to_thread(self.get_source, environment, template)
 
     def list_templates(self) -> list[str]:
         return []
@@ -178,6 +164,8 @@ class FsSpecFileSystemLoader(loaders_.BaseLoader):
         try:
             with self.fs.open(template) as file:
                 src = file.read().decode()
+        except UnicodeDecodeError:
+            raise  # a ValueError, but the file exists
         except _NOT_FOUND_ERRORS as e:
             # DirFileSystem raises ValueError for paths escaping its root.
             raise engine.TemplateNotFoundError(template) from e

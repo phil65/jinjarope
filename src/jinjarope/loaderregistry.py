@@ -1,13 +1,15 @@
+import os
 import pathlib
 import types
 from typing import TYPE_CHECKING, Any
+
+from upath.types import JoinablePath
 
 from jinjarope import fsspecloaders, iterfilters, loaders
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    import os
 
 
 class LoaderRegistry:
@@ -20,7 +22,7 @@ class LoaderRegistry:
 
     def by_path(
         self,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | JoinablePath,
     ) -> loaders.FileSystemLoader | fsspecloaders.FsSpecFileSystemLoader:
         """Convenience method to get a suiting loader for given path.
 
@@ -49,7 +51,7 @@ class LoaderRegistry:
 
     def get_filesystem_loader(
         self,
-        path: str | os.PathLike[str],
+        path: str | os.PathLike[str] | JoinablePath,
     ) -> loaders.FileSystemLoader:
         """Return a FileSystem loader for given path from registry.
 
@@ -58,7 +60,7 @@ class LoaderRegistry:
         Args:
             path: The path to get a loader for
         """
-        path = pathlib.Path(path).as_posix()
+        path = pathlib.Path(str(path)).as_posix()
         if path in self.fs_loaders:
             return self.fs_loaders[path]
         loader = loaders.FileSystemLoader(path)
@@ -81,7 +83,7 @@ class LoaderRegistry:
 
     def get_loader(
         self,
-        *args: str | types.ModuleType,
+        *args: str | os.PathLike[str] | JoinablePath | types.ModuleType | Callable[..., Any],
         dir_paths: list[str] | None = None,
         module_paths: list[str] | None = None,
         functions: list[Callable[..., Any]] | None = None,
@@ -96,7 +98,7 @@ class LoaderRegistry:
         created (and cached).
 
         Args:
-            args: What to get a loader for (can be path or module)
+            args: What to get a loader for (a single path, module or callable)
             dir_paths: Directory paths (either FsSpec-protocol URLs to a folder or
                        filesystem paths)
             module_paths: (dotted) package paths
@@ -107,12 +109,15 @@ class LoaderRegistry:
                 include any file or URL: only use it for trusted templates.
         """
         match args:
-            case (str() as path,):
+            case (str() | os.PathLike() | JoinablePath() as path,):
                 return self.by_path(path)
             case (types.ModuleType() as mod,):
                 return loaders.PackageLoader(mod)
             case (fn,) if callable(fn):
                 return loaders.FunctionLoader(fn)  # ty: ignore[invalid-argument-type]
+            case (_, *_):
+                msg = f"Expected a single path, module or callable, got {args!r}"
+                raise TypeError(msg)
         m_paths = iterfilters.reduce_list(module_paths or [])
         loader = loaders.ChoiceLoader([self.get_package_loader(p) for p in m_paths])
         for file in iterfilters.reduce_list(dir_paths or []):

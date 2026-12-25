@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from upath import UPath
 
 import jinjarope
 from jinjarope import envglobals
@@ -188,6 +189,26 @@ loader = {type = "dict", mapping = {"a" = "b"}}
 def test_from_json_unknown_type():
     with pytest.raises(ValueError, match="Unknown loader type 'bogus'"):
         jinjarope.get_loader_from_json({"type": "bogus"})
+
+
+def test_from_json_knows_classes_defined_later():
+    jinjarope.loaders.from_json({"type": "dict", "mapping": {}})
+    kls = type("UpperLoader", (jinjarope.DictLoader,), {"ID": "test_upper"})
+    loader = jinjarope.loaders.from_json({"type": "test_upper", "mapping": {"a": "b"}})
+    assert type(loader) is kls
+    assert jinjarope.get_loader_cls_by_id("test_upper") is kls
+
+
+def test_get_loader_for_path_objects(tmp_path: pathlib.Path):
+    (tmp_path / "a.md").write_text("text")
+    for path in (tmp_path, str(tmp_path), UPath(tmp_path)):
+        loader = jinjarope.get_loader(path)
+        assert isinstance(loader, jinjarope.FileSystemLoader)
+        assert "a.md" in loader
+    loader = jinjarope.get_loader(UPath("memory://folder"))
+    assert isinstance(loader, jinjarope.FsSpecFileSystemLoader)
+    with pytest.raises(TypeError, match="single path"):
+        jinjarope.get_loader("a", "b")
 
 
 if __name__ == "__main__":

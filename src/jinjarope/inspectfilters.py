@@ -25,7 +25,19 @@ HasCodeType = (
 )
 
 
-@functools.cache
+def _cached_list[F: Callable[..., list[Any]]](fn: F) -> F:
+    """Like `functools.cache`, but each caller gets an own list (without duplicates)."""
+    cached = functools.cache(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> list[Any]:
+        return list(dict.fromkeys(cached(*args, **kwargs)))
+
+    wrapper.cache_clear = cached.cache_clear  # ty: ignore[missing-attribute]
+    return cast(F, wrapper)
+
+
+@_cached_list
 def list_subclasses[ClassType: type](
     klass: ClassType,
     *,
@@ -92,7 +104,7 @@ def iter_subclasses[ClassType: type](
         yield kls
 
 
-@functools.cache
+@_cached_list
 def list_baseclasses(
     klass: type,
     *,

@@ -57,5 +57,23 @@ def test_template_file_loader_repr(tmp_path: pathlib.Path):
     assert repr(loader) == f"TemplateFileLoader(path='{p.as_posix()}')"
 
 
+@pytest.mark.parametrize("name", ["t.yaml", "t.yml", "t.YML"])
+def test_template_file_loader_yaml(tmp_path: pathlib.Path, name: str):
+    pytest.importorskip("yamling")
+    path = tmp_path / name
+    path.write_text("page: hi\nversion: 3\ntags: [a]\n")
+    loader = configloaders.TemplateFileLoader(path)
+    assert loader.list_templates() == ["page"]
+    assert loader.get_source(None, "page")[0] == "hi"
+
+
+def test_template_file_loader_unknown_format(tmp_path: pathlib.Path):
+    path = tmp_path / "t.cfg"
+    path.write_text('{"a": "b"}')
+    with pytest.raises(ValueError, match=r"t\.cfg"):
+        configloaders.TemplateFileLoader(path)
+    assert configloaders.TemplateFileLoader(path, fmt="json").list_templates() == ["a"]
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
