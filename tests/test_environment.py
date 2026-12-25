@@ -1,4 +1,7 @@
+import gc
+import inspect
 from typing import TYPE_CHECKING
+import weakref
 
 import pytest
 
@@ -384,3 +387,34 @@ def test_autoescape_callable_gets_none_for_template_strings():
     assert env.render_template("a.html", x="<b>") == "&lt;b&gt;"
     assert env.render_template("b.txt", x="<b>") == "<b>"
     assert seen == [None, "a.html", "b.txt"]
+
+
+def test_environments_are_freed():
+    refs = []
+    for _ in range(3):
+        env = jinjarope.Environment(loader=jinjarope.DictLoader({"a": "{{ 'b' is template }}"}))
+        env.filters["name"] = jinjarope.pass_environment(lambda env, value: env.engine_name + value)
+        assert env.render_template("a") == "False"
+        assert env.render_string("{{ '{{ 1 }}' | render_string }}{{ '!' | name }}") == "1minijinja!"
+        refs.append(weakref.ref(env))
+    del env
+    gc.collect()
+    assert [ref() for ref in refs] == [None] * 3
+
+
+def test_template_handle_keeps_environment():
+    template = jinjarope.Environment().from_string("{{ '{{ 1 }}' | render_string }}")
+    gc.collect()
+    assert template.render() == "1"
+
+
+def test_bound_filters_outside_of_templates():
+    env = jinjarope.Environment()
+    render_string = env.filters["render_string"]
+    assert render_string("{{ a }}", a=1) == "1"
+    assert inspect.signature(render_string) == inspect.signature(env.render_string)
+    assert render_string.__name__ == "render_string"
+    del env
+    gc.collect()
+    with pytest.raises(ReferenceError, match="doesn't exist any more"):
+        render_string("")

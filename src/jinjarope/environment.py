@@ -12,6 +12,7 @@ import re
 import threading
 import types
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
+import weakref
 
 import minijinja
 
@@ -154,15 +155,22 @@ class _PassArgAdapter:
 
     The kind of pass argument is looked up on the first call, so lazy filters
     (`jinjafile.LazyCallable`) don't get imported when they are registered.
+    minijinja holds these objects, so they only have a weak reference to the environment.
     """
 
-    __slots__ = ("_env", "_kind", "fn")
+    __slots__ = ("_env_ref", "_kind", "fn")
     __minijinja_pass_state__ = True
 
     def __init__(self, fn: Callable[..., Any], env: Environment) -> None:
         self.fn = fn
-        self._env = env
+        self._env_ref = weakref.ref(env)
         self._kind: _PassArg | None = None
+
+    @property
+    def _env(self) -> Environment:
+        env = self._env_ref()
+        assert env is not None  # it is rendering
+        return env
 
     def __call__(self, state: Any, /, *args: Any, **kwargs: Any) -> Any:
         if (kind := self._kind) is None:
@@ -179,6 +187,18 @@ class _PassArgAdapter:
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.fn!r})"
+
+
+def _weak(method: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Return a function calling a bound method without keeping its object alive."""
+    ref = weakref.WeakMethod(method)
+
+    def call(arg: Any) -> Any:
+        bound = ref()
+        assert bound is not None  # only called while the environment is used
+        return bound(arg)
+
+    return call
 
 
 class _Registry:
@@ -281,7 +301,9 @@ class Environment(envbase.EnvironmentBase):
             line_comment_prefix=line_comment_prefix,
             reload_before_render=auto_reload,
         )
-        self._native.loader = self._load_source
+        # minijinja's references are invisible for Python's garbage collector: a strong one
+        # to this environment would keep it alive forever.
+        self._native.loader = _weak(self._load_source)
         if finalize is not None:
             self._native.finalizer = finalize
         if callable(autoescape):
@@ -297,10 +319,11 @@ class Environment(envbase.EnvironmentBase):
         self._loader: loaders.BaseLoader | None = loader
         self._undefined: undefined_.UndefinedStr = "strict"
         native = self._native
+        adapt = _weak(self._adapt)
         self._registries = (
-            (self.filters, _Registry(native.add_filter, native.remove_filter, self._adapt)),
-            (self.tests, _Registry(native.add_test, native.remove_test, self._adapt)),
-            (self.globals, _Registry(native.add_global, native.remove_global, self._adapt)),
+            (self.filters, _Registry(native.add_filter, native.remove_filter, adapt)),
+            (self.tests, _Registry(native.add_test, native.remove_test, adapt)),
+            (self.globals, _Registry(native.add_global, native.remove_global, adapt)),
         )
         self.set_undefined(undefined)
         self._install_defaults()
