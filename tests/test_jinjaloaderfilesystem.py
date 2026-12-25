@@ -46,18 +46,47 @@ def test_ls_root(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
 
 def test_ls_subdirectory(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
     """Test listing subdirectory."""
-    assert fs.ls("subfolder/", detail=False) == ["nested", "sub.html"]
+    assert fs.ls("subfolder/", detail=False) == ["subfolder/nested", "subfolder/sub.html"]
     assert fs.ls("subfolder/", detail=True) == [
-        {"name": "nested", "type": "directory"},
-        {"name": "sub.html", "type": "file"},
+        {"name": "subfolder/nested", "type": "directory"},
+        {"name": "subfolder/sub.html", "type": "file"},
     ]
 
 
 def test_ls_nested_directory(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
     """Test listing nested directory."""
-    assert fs.ls("subfolder/nested/", detail=False) == ["deep.html"]
+    assert fs.ls("subfolder/nested/", detail=False) == ["subfolder/nested/deep.html"]
     assert fs.ls("subfolder/nested/", detail=True) == [
-        {"name": "deep.html", "type": "file"},
+        {"name": "subfolder/nested/deep.html", "type": "file"},
+    ]
+
+
+def test_ls_names_without_extension():
+    """Only names with something below them are directories."""
+    templates = {"a/LICENSE": "1", "a/x.txt": "2", "a/v1.0/y.txt": "3"}
+    env = jinjarope.Environment(loader=jinjarope.DictLoader(templates))
+    fs = jinjaloaderfilesystem.JinjaLoaderFileSystem(env)
+    entries = fs.ls("a")
+    assert entries == [
+        {"name": "a/LICENSE", "type": "file"},
+        {"name": "a/v1.0", "type": "directory"},
+        {"name": "a/x.txt", "type": "file"},
+    ]
+    assert [fs.info(i["name"])["type"] for i in entries] == [i["type"] for i in entries]
+    assert fs.find("") == sorted(templates)
+
+
+def test_recursive_listing(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
+    """`find`, `glob` and `walk` of fsspec descend by the names of `ls`."""
+    assert fs.find("") == sorted(TEMPLATE_DATA)
+    assert fs.find("subfolder") == ["subfolder/nested/deep.html", "subfolder/sub.html"]
+    assert fs.glob("**/*.html") == sorted(TEMPLATE_DATA)
+    assert fs.glob("subfolder/*.html") == ["subfolder/sub.html"]
+    walked = [(path, dirs, sorted(files)) for path, dirs, files in fs.walk("")]
+    assert walked == [
+        ("", ["subfolder"], ["about.html", "home.html"]),
+        ("subfolder", ["nested"], ["sub.html"]),
+        ("subfolder/nested", [], ["deep.html"]),
     ]
 
 
