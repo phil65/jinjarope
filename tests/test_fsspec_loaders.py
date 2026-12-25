@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from jinjarope import TemplateNotFoundError, environment, fsspecloaders
+from jinjarope import TemplateNotFoundError, environment, fsspecloaders, loaders
 
 
 if TYPE_CHECKING:
@@ -77,6 +77,27 @@ async def test_filesystem_loader_async(tmp_path: pathlib.Path):
     assert src == "A"
     with pytest.raises(TemplateNotFoundError):
         await loader.get_source_async(None, "missing.jinja")
+
+
+def test_wrong_encoding_is_not_a_missing_template(tmp_path: pathlib.Path):
+    file = tmp_path / "a.md"
+    file.write_bytes("Grüße".encode("latin-1"))
+    fallback = loaders.DictLoader({"a.md": "fallback", file.as_posix(): "fallback"})
+    folder = fsspecloaders.FsSpecFileSystemLoader(tmp_path.as_uri())
+    paths = fsspecloaders.FsSpecProtocolPathLoader()
+    for loader, name in [(folder, "a.md"), (paths, file.as_posix())]:
+        assert name not in loader
+        for used in (loader, loader | fallback):
+            with pytest.raises(UnicodeDecodeError):
+                used.get_source(None, name)
+
+
+async def test_protocol_loader_async_sees_changes(tmp_path: pathlib.Path):
+    file = tmp_path / "a.jinja"
+    loader = fsspecloaders.FsSpecProtocolPathLoader()
+    for text in ("one", "second"):
+        file.write_text(text)
+        assert (await loader.get_source_async(None, file.as_posix()))[0] == text
 
 
 if __name__ == "__main__":

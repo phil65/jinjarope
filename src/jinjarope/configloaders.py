@@ -44,7 +44,7 @@ class NestedDictLoader(loaders.BaseLoader):
         return utils.get_repr(self, mapping=self._data)
 
     def list_templates(self) -> list[str]:
-        return list(iterfilters.flatten_dict(self._data).keys())
+        return [k for k, v in iterfilters.flatten_dict(self._data).items() if isinstance(v, str)]
 
     def get_source(
         self,
@@ -106,8 +106,11 @@ class TemplateFileLoader(NestedDictLoader):
 
         self.path = to_upath(path)
         text = envglobals.load_file_cached(self.path)
-        file_fmt = fmt if fmt else self.path.suffix.lstrip(".")
-        assert file_fmt in ["json", "toml", "yaml", "ini"]
+        file_fmt = fmt or self.path.suffix.lstrip(".").lower()
+        file_fmt = {"yml": "yaml"}.get(file_fmt, file_fmt)
+        if file_fmt not in {"json", "toml", "yaml", "ini"}:
+            msg = f"Can't tell the format of {str(path)!r} (pass `fmt`: toml, json, ini or yaml)"
+            raise ValueError(msg)
         mapping = serializefilters.deserialize(text, fmt=file_fmt)  # type: ignore[arg-type]
         for part in sub_path or []:
             mapping = mapping[part]

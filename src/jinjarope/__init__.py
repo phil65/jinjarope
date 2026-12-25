@@ -39,7 +39,7 @@ get_loader = registry.get_loader
 def get_loader_cls_by_id(loader_id: str) -> type[BaseLoader]:
     from . import inspectfilters
 
-    loaders = {i.ID: i for i in inspectfilters.list_subclasses(BaseLoader) if "ID" in i.__dict__}
+    loaders = {i.ID: i for i in inspectfilters.iter_subclasses(BaseLoader) if "ID" in i.__dict__}
     return loaders[loader_id]
 
 

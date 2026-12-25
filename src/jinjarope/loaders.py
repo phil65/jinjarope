@@ -458,7 +458,7 @@ def from_json(
                 dct_copy = item.copy()
                 typ = dct_copy.pop("type")
                 prefix = dct_copy.pop("prefix", None)
-                classes = inspectfilters.list_subclasses(BaseLoader)
+                classes = inspectfilters.iter_subclasses(BaseLoader)
                 kls = next((kls for kls in classes if getattr(kls, "ID", None) == typ), None)
                 if kls is None:
                     msg = f"Unknown loader type {typ!r}"
