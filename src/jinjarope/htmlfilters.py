@@ -26,14 +26,14 @@ QueryStr = Literal[
 ]
 
 ANSI_STYLES = {
-    1: {"font_weight": "bold"},
-    2: {"font_weight": "lighter"},
-    3: {"font_weight": "italic"},
-    4: {"text_decoration": "underline"},
-    5: {"text_decoration": "blink"},
-    6: {"text_decoration": "blink"},
+    1: {"font-weight": "bold"},
+    2: {"font-weight": "lighter"},
+    3: {"font-style": "italic"},
+    4: {"text-decoration": "underline"},
+    5: {"text-decoration": "blink"},
+    6: {"text-decoration": "blink"},
     8: {"visibility": "hidden"},
-    9: {"text_decoration": "line-through"},
+    9: {"text-decoration": "line-through"},
     30: {"color": "black"},
     31: {"color": "red"},
     32: {"color": "green"},
@@ -42,6 +42,18 @@ ANSI_STYLES = {
     35: {"color": "magenta"},
     36: {"color": "cyan"},
     37: {"color": "white"},
+}
+
+# Codes ending a single attribute, with the codes they cancel.
+ANSI_RESETS: dict[int, set[int]] = {
+    22: {1, 2},
+    23: {3},
+    24: {4},
+    25: {5, 6},
+    28: {8},
+    29: {9},
+    39: {*range(30, 39), *range(90, 98)},
+    49: {*range(40, 49), *range(100, 108)},
 }
 
 
@@ -228,17 +240,18 @@ def ansi2html(ansi_string: str, styles: dict[int, dict[str, str]] | None = None)
         except ValueError:
             params = [0]
 
-        for i, v in enumerate(params):
-            if v == 0:
-                params = params[i + 1 :]
-                if in_span:
-                    in_span = False
-                    parts.append("</span>")
+        codes = iter(params)
+        for code in codes:
+            if code == 0:
                 ansi_codes = []
-                if not params:
-                    continue
-
-        ansi_codes.extend(params)
+            elif (cancelled := ANSI_RESETS.get(code)) is not None:
+                ansi_codes = [c for c in ansi_codes if c not in cancelled]
+            else:
+                ansi_codes.append(code)
+            if code in {38, 48}:
+                # The numbers of an extended color (5;n or 2;r;g;b) are no codes.
+                for _ in range({5: 1, 2: 3}.get(next(codes, 0), 0)):
+                    next(codes, None)
         if in_span:
             parts.append("</span>")
             in_span = False

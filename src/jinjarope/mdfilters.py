@@ -8,6 +8,39 @@ if TYPE_CHECKING:
 
 
 HEADER_REGEX = re.compile(r"^(#{1,6}) (.*)", flags=re.MULTILINE)
+# A code block opens with at least three ` or ~ (no ` may follow ```: that's inline code)
+# and closes with at least as many of them.
+FENCE_REGEX = re.compile(r" {0,3}(?P<fence>`{3,}(?!.*`)|~{3,})")
+LIST_ITEM_REGEX = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?=[^ ])| |$)")
+
+
+def _hide_code_blocks(markdown: str) -> str:
+    """Blank out fenced code blocks (same length, so positions stay valid).
+
+    Not those in list items: an unindented line, such as a header, ends the item and with
+    it the block. A block outside a list ends at its closing fence or the end of the text.
+    """
+    lines = markdown.split("\n")
+    fence = ""  # of the block the line is in
+    item = 0  # where the text of the list item starts that the line is in
+    for i, original in enumerate(lines):
+        line = original.rstrip().expandtabs(4)
+        text = line.lstrip(" ")
+        indent = len(line) - len(text)
+        if fence:
+            lines[i] = " " * len(original)
+            if indent <= 3 and text.startswith(fence) and not text.strip(fence[0]):  # noqa: PLR2004
+                fence = ""
+        elif not text or (item and indent >= item):
+            continue
+        elif match := LIST_ITEM_REGEX.match(line):
+            item = match.end()
+        else:
+            item = 0
+            if match := FENCE_REGEX.match(line):
+                fence = match["fence"]
+                lines[i] = " " * len(original)
+    return "\n".join(lines)
 
 
 def md_link(
@@ -33,19 +66,22 @@ def md_link(
 def extract_header_section(markdown: str, section_name: str) -> str | None:
     """Extract block with given header from markdown.
 
+    Lines in fenced code blocks don't count as headers.
+
     Args:
         markdown: The markdown to extract a section from
         section_name: The header of the section to extract
     """
     header_pattern = re.compile(f"^(#+) {re.escape(section_name)}$", re.MULTILINE)
     md = str(markdown or "")
-    header_match = header_pattern.search(md)
+    scan = _hide_code_blocks(md)
+    header_match = header_pattern.search(scan)
     if header_match is None:
         return None
     section_level = len(header_match[1])
     start_index = header_match.span()[1] + 1
     end_pattern = re.compile(f"^#{{1,{section_level}}} ", re.MULTILINE)
-    end_match = end_pattern.search(md[start_index:])
+    end_match = end_pattern.search(scan[start_index:])
     if end_match is None:
         return md[start_index:]
     end_index = end_match.span()[0]
@@ -107,6 +143,8 @@ def md_style(
 def shift_header_levels(text: str, level_shift: int) -> str:
     """Shift the level of all headers of given text.
 
+    The resulting levels stay between 1 and 6. Fenced code blocks are left alone.
+
     Args:
         text: The Text to shift the header levels from
         level_shift: Level delta. (1 means "increase level by 1")
@@ -114,15 +152,14 @@ def shift_header_levels(text: str, level_shift: int) -> str:
     if not level_shift:
         return text
 
-    def mod_header(match: re.Match[str], levels: int) -> str:
-        header_str = match[1]
-        if levels > 0:
-            header_str += levels * "#"
-        else:
-            header_str = header_str[:levels]
-        return f"{header_str} {match[2]}"
-
-    return re.sub(HEADER_REGEX, lambda x: mod_header(x, level_shift), str(text or ""))
+    text = str(text or "")
+    parts: list[str] = []
+    position = 0
+    for match in HEADER_REGEX.finditer(_hide_code_blocks(text)):
+        level = min(max(len(match[1]) + level_shift, 1), 6)
+        parts += [text[position : match.start(1)], "#" * level]
+        position = match.end(1)
+    return "".join([*parts, text[position:]])
 
 
 def autoref_link(
