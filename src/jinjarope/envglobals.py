@@ -85,7 +85,7 @@ def clear_file_cache() -> None:
         _file_cache.clear()
 
 
-_cache: dict[str, str] = {}
+_cache: dict[tuple[str, str | tuple[str, ...]], str] = {}
 
 
 def get_output_from_call(
@@ -102,14 +102,22 @@ def get_output_from_call(
     """
     if not call:
         return None
-    if not isinstance(call, str):
-        call = " ".join(call)
-    key = pathlib.Path(cwd or ".").resolve().as_posix() + call
+    is_shell = isinstance(call, str)
+    call_key: str | tuple[str, ...] = call if is_shell else tuple(call)
+    key = (pathlib.Path(cwd or ".").resolve().as_posix(), call_key)
     if key in _cache and use_cache:
         return _cache[key]
     logger.info("Executing %r...", call)
     try:
-        text = subprocess.getoutput(call)
+        result = subprocess.run(
+            call if is_shell else list(call),
+            shell=is_shell,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        text = result.stdout.removesuffix("\n")
         _cache[key] = text
         return text  # noqa: TRY300
     except subprocess.CalledProcessError:
