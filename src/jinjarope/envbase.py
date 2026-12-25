@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import dataclasses
 import io
 import logging
 import os
@@ -66,7 +67,11 @@ class EnvironmentBase:
         raise NotImplementedError
 
     def _loader_changed(self) -> None:
-        """Called after the loader got changed in place (backends caching templates)."""
+        """Called after the loader got replaced (backends caching templates)."""
+
+    def get_config(self) -> envconfig.EnvConfig:
+        """All environment settings."""
+        raise NotImplementedError
 
     def _apply_envconfig(self, cfg: envconfig.EnvConfig) -> None:
         """Apply the syntax / whitespace settings (and extensions) of a JinjaFile."""
@@ -84,13 +89,21 @@ class EnvironmentBase:
                 fn(self)
             except Exception:
                 logger.warning("jinjarope.environment plugin %r failed", name, exc_info=True)
-        self.filters["render_template"] = self.render_template
-        self.filters["render_string"] = self.render_string
-        self.filters["render_file"] = self.render_file
-        self.filters["evaluate"] = self.evaluate
-        self.globals["filters"] = self.filters
-        self.globals["tests"] = self.tests
-        self.tests["template"] = lambda template_name: template_name in self
+        filters, tests, globals_ = self._get_bound_items()
+        self.filters.update(filters)
+        self.tests.update(tests)
+        self.globals.update(globals_)
+
+    def _get_bound_items(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        """Return the (filters, tests, globals) which belong to this very environment."""
+        filters = {
+            "render_template": self.render_template,
+            "render_string": self.render_string,
+            "render_file": self.render_file,
+            "evaluate": self.evaluate,
+        }
+        tests = {"template": self.__contains__}
+        return filters, tests, {"filters": self.filters, "tests": self.tests}
 
     def get_source(self, template_name: str) -> str:
         """Return the source of a template of the loader.
@@ -119,6 +132,7 @@ class EnvironmentBase:
 
         This function reads a JinjaFile and adds its filters, tests,
         functions, and configuration to the current environment.
+        Settings the file doesn't contain keep their current value.
 
         Args:
             path: The path to the JinjaFile
@@ -139,7 +153,7 @@ class EnvironmentBase:
         if load_functions:
             self.globals.update({f"{scope_prefix}{k}": v for k, v in functions.items()})
         if load_config and "config" in file:
-            self._apply_envconfig(file.envconfig)
+            self._apply_envconfig(dataclasses.replace(self.get_config(), **file["config"]))
         if load_loader and (loader := file.loader):
             self._add_loader(loader)
 
@@ -179,10 +193,10 @@ class EnvironmentBase:
         Args:
             path: Template search path(s) to add
         """
-        for p in path:
+        for p in [os.fspath(i) for i in path]:
             if p in self._extra_paths:
-                return
-            self._extra_paths.add(str(p))
+                continue
+            self._extra_paths.add(p)
             new_loader = loaders.FileSystemLoader(p)
             self._add_loader(new_loader)
 
@@ -198,8 +212,8 @@ class EnvironmentBase:
                 new_loader = loaders.FileSystemLoader(new_loader)
         match self.loader:
             case loaders.ChoiceLoader():
-                self.loader.loaders = [new_loader, *self.loader.loaders]
-                self._loader_changed()
+                # A new loader: other environments may use the current one, too.
+                self.loader = loaders.ChoiceLoader([new_loader, *self.loader.loaders])
             case None:
                 self.loader = new_loader
             case _:

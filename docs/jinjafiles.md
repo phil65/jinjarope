@@ -97,6 +97,8 @@ package = "jinjarope"
 
 ### Defining the environment config
 
+Options which are not set in the file keep the value they have in the environment.
+
 These are all available options for the environment.
 Refer to the jinja2 docs for more information.
 
