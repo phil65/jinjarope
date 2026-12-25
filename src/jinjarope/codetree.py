@@ -103,11 +103,9 @@ def _get_decorator_names(decorators: list[ast.expr]) -> list[str]:
     names: list[str] = []
     for dec in decorators:
         match dec:
-            case ast.Name(id=name):
+            case ast.Name(id=name) | ast.Call(func=ast.Name(id=name)):
                 names.append(f"@{name}")
-            case ast.Call(func=ast.Name(id=name)):
-                names.append(f"@{name}")
-            case ast.Call(func=ast.Attribute(attr=attr)):
+            case ast.Attribute(attr=attr) | ast.Call(func=ast.Attribute(attr=attr)):
                 names.append(f"@{attr}")
     return names
 
@@ -142,14 +140,20 @@ def parse_object(obj: AnyPath | type) -> Node:
         path = to_upath(obj)
         content = path.read_text("utf-8")
         name = path.name
+        nodes = ast.parse(content).body
     else:
         content = inspect.getsource(obj)
         name = obj.__name__
-    tree = ast.parse(content)
+        if content.startswith((" ", "\t")):  # a method or nested class
+            block = ast.increment_lineno(ast.parse(f"if True:\n{content}"), -1).body[0]
+            assert isinstance(block, ast.If)
+            nodes = block.body
+        else:
+            nodes = ast.parse(content).body
     root = Node(name, NodeType.MODULE, [], 0, [])
 
     # Process top-level nodes
-    for node in ast.iter_child_nodes(tree):
+    for node in nodes:
         if isinstance(node, ast.ClassDef):
             class_node = Node(
                 node.name,
@@ -232,9 +236,6 @@ def generate_tree(
     if options.max_depth is not None and depth > options.max_depth:
         return ""
 
-    if not _should_include_node(node.name, options):
-        return ""
-
     symbols = options.symbols
     tree = prefix
     tree += symbols["last"] if is_last else symbols["branch"]
@@ -250,7 +251,7 @@ def generate_tree(
 
     tree += f"{label}\n"
 
-    children = node.children
+    children = [c for c in node.children if _should_include_node(c.name, options)]
     if options.sort_alphabetically:
         children = sorted(children, key=lambda x: x.name)
 
