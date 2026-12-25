@@ -1,5 +1,9 @@
+import pathlib
+import sys
+
 import pytest
 
+import jinjarope
 from jinjarope import envglobals, textfilters, utils
 
 
@@ -34,10 +38,6 @@ def test_resolve_relative_names():
         utils.resolve("...json", module="email.mime")
 
 
-if __name__ == "__main__":
-    pytest.main([__file__])
-
-
 def test_extract_header_section_with_regex_characters():
     from jinjarope import mdfilters
 
@@ -45,3 +45,45 @@ def test_extract_header_section_with_regex_characters():
     assert mdfilters.extract_header_section(md, "C++ API") == "body\n"
     assert mdfilters.extract_header_section(md, "Why (not)?") == "reason\n"
     assert mdfilters.extract_header_section(md, "[x") == "other"
+
+
+def test_check_output_uses_cwd(tmp_path: pathlib.Path):
+    target = tmp_path / "subdir"
+    target.mkdir()
+    cmd = f'"{sys.executable}" -c "import os; print(os.getcwd())"'
+    env = jinjarope.Environment()
+    out = env.render_string("{{ cmd | check_output(cwd=d) }}", cmd=cmd, d=target)
+    assert pathlib.Path(out).resolve() == target.resolve()
+
+
+def test_check_output_sequence_call_uses_cwd(tmp_path: pathlib.Path):
+    target = tmp_path / "dir with space"
+    target.mkdir()
+    cmd = [sys.executable, "-c", "import os; print(os.getcwd())"]
+    out = envglobals.get_output_from_call(cmd, cwd=target)
+    assert out is not None
+    assert pathlib.Path(out).resolve() == target.resolve()
+
+
+def test_check_output_returns_none_on_failure(caplog: pytest.LogCaptureFixture):
+    cmd = f'"{sys.executable}" -c "import sys; sys.stderr.write(chr(120)); sys.exit(3)"'
+    with caplog.at_level("WARNING"):
+        result = envglobals.get_output_from_call(cmd)
+    assert result is None
+    assert "failed" in caplog.text
+
+
+def test_check_output_cache_respects_cwd(tmp_path: pathlib.Path):
+    dir_a = tmp_path / "a"
+    dir_b = tmp_path / "b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    (dir_a / "marker.txt").write_text("from-a", encoding="utf-8")
+    (dir_b / "marker.txt").write_text("from-b", encoding="utf-8")
+    cmd = [sys.executable, "-c", "print(open('marker.txt').read())"]
+    assert envglobals.get_output_from_call(cmd, cwd=dir_a, use_cache=True) == "from-a"
+    assert envglobals.get_output_from_call(cmd, cwd=dir_b, use_cache=True) == "from-b"
+
+
+if __name__ == "__main__":
+    pytest.main([__file__])
