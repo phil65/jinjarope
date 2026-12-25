@@ -145,7 +145,7 @@ class DirectoryTree:
     def _is_directory_empty_after_filters(
         self,
         directory: upath.UPath,
-        parents: frozenset[upath.UPath] = frozenset(),
+        checked: set[upath.UPath] | None = None,
     ) -> bool:
         """Recursively check if directory is empty after applying all filters.
 
@@ -153,14 +153,15 @@ class DirectoryTree:
 
         Args:
             directory: Directory to check.
-            parents: Resolved paths of the directories this one was reached through.
+            checked: Resolved paths of the directories which were already looked at.
 
         Returns:
             True if directory has no visible contents after filtering,
             False otherwise.
         """
+        checked = set() if checked is None else checked
         try:
-            parents |= {directory.resolve()}
+            checked.add(directory.resolve())
             # Get all paths and apply filters
             paths = [p for p in directory.iterdir() if self._should_include(p)]
 
@@ -171,11 +172,11 @@ class DirectoryTree:
             # For directories, recursively check if they're empty
             for path in paths:
                 if path.is_dir():
-                    # A link back to a parent directory adds no contents of its own
-                    if path.resolve() in parents:
+                    # Reached before through a link: it is empty, or a parent directory
+                    if path.resolve() in checked:
                         continue
                     # If a directory is not empty, this directory is not empty
-                    if not self._is_directory_empty_after_filters(path, parents):
+                    if not self._is_directory_empty_after_filters(path, checked):
                         return False
                 else:
                     # If we find any visible file, directory is not empty

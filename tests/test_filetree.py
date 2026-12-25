@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from jinjarope.filetree import get_directory_tree
+from jinjarope.filetree import DirectoryTree, get_directory_tree
 
 
 if TYPE_CHECKING:
@@ -99,3 +99,22 @@ def test_folders_come_first_in_reverse_order(project: pathlib.Path):
         "┣━━  setup.py",
         "┗━━  b.txt",
     ]
+
+
+def test_linked_directories_are_checked_once(tmp_path: pathlib.Path, monkeypatch):
+    """Links between directories don't multiply the work."""
+    names = [str(i) for i in range(5)]
+    for name in names:
+        (tmp_path / name).mkdir()
+    for name in names:
+        for target in names:
+            _link(tmp_path / name / f"link{target}", tmp_path / target)
+    calls: list[object] = []
+    is_empty = DirectoryTree._is_directory_empty_after_filters
+    monkeypatch.setattr(
+        DirectoryTree,
+        "_is_directory_empty_after_filters",
+        lambda *args: calls.append(args) or is_empty(*args),
+    )
+    assert get_directory_tree(tmp_path, max_depth=1).endswith("(empty)")
+    assert len(calls) <= len(names) ** 2
