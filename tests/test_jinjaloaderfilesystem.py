@@ -175,5 +175,68 @@ def test_info(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
         fs.info("nonexistent")
 
 
+def test_filesystems_of_equal_environments_are_independent():
+    envs = [jinjarope.Environment(), jinjarope.Environment()]
+    filesystems = [jinjaloaderfilesystem.JinjaLoaderFileSystem(env) for env in envs]
+    envs[0].loader = jinjarope.DictLoader({"index.md": "docs"})
+    envs[1].loader = jinjarope.DictLoader({"base.html": "theme"})
+    assert [fs.find("") for fs in filesystems] == [["index.md"], ["base.html"]]
+
+
+def test_byte_ranges(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
+    assert fs.cat_file("home.html", start=1, end=3) == b"om"
+    assert fs.cat_file("home.html", start=-2) == b"me"
+    assert fs.cat_ranges(["home.html", "about.html"], [0, 1], [2, 3]) == [b"Ho", b"bo"]
+
+
+def test_cat_with_patterns(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
+    assert fs.cat("subfolder/*.html") == {"subfolder/sub.html": b"Sub"}
+    assert fs.cat(["home.html", "about.html"]) == {"home.html": b"Home", "about.html": b"About"}
+    assert len(fs.cat("subfolder", recursive=True, on_error="omit")) == 2  # noqa: PLR2004
+    with pytest.raises(FileNotFoundError):
+        fs.cat("missing.html")
+    with pytest.raises(FileNotFoundError):
+        fs.cat("missing/*.html")
+
+
+def test_cat_with_pattern_characters_in_names():
+    env = jinjarope.Environment(loader=jinjarope.DictLoader({"a[1].md": "one", "b?x": "two"}))
+    fs = jinjaloaderfilesystem.JinjaLoaderFileSystem(env)
+    assert fs.cat("a[1].md") == b"one"
+    assert fs.cat("b?x") == b"two"
+
+
+def test_leading_slash(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
+    path = "/subfolder/sub.html"
+    assert fs.exists(path)
+    assert fs.isfile(path)
+    assert fs.cat(path) == b"Sub"
+    assert fs.info(path)["type"] == "file"
+    with fs.open(path) as file:
+        assert file.read() == b"Sub"
+
+
+def test_absolute_paths_of_the_loader(tmp_path):
+    file = tmp_path / "a.md"
+    file.write_text("text")
+    env = jinjarope.Environment(loader=jinjarope.FsSpecProtocolPathLoader())
+    fs = jinjaloaderfilesystem.JinjaLoaderFileSystem(env)
+    assert fs.cat(file.as_posix()) == b"text"
+    assert not fs.exists((tmp_path / "missing.md").as_posix())
+
+
+def test_ls_of_a_file(fs: jinjaloaderfilesystem.JinjaLoaderFileSystem):
+    assert fs.ls("/subfolder/sub.html", detail=False) == ["subfolder/sub.html"]
+    (entry,) = fs.ls("home.html")
+    assert (entry["name"], entry["type"], entry["size"]) == ("home.html", "file", 4)
+
+
+def test_files_which_are_no_text(tmp_path):
+    (tmp_path / "image.png").write_bytes(b"\x89PNG")
+    env = jinjarope.Environment(loader=jinjarope.FileSystemLoader(tmp_path))
+    fs = jinjaloaderfilesystem.JinjaLoaderFileSystem(env)
+    assert not fs.exists("image.png")
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

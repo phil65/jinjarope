@@ -1,5 +1,7 @@
 """Filesystem implementation for jinja environment templates."""
 
+import contextlib
+import glob
 import logging
 from typing import TYPE_CHECKING, Any, Literal, override
 
@@ -21,6 +23,8 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
 
     protocol = "jinja"
     async_impl = True
+    # fsspec would share instances of environments which look the same
+    cachable = False
 
     def __init__(self, env: TemplateEngine) -> None:
         """Initialize a JinjaLoader filesystem.
@@ -30,6 +34,18 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         """
         super().__init__()
         self.env = env
+
+    def _get_source(self, path: str) -> str:
+        """Return the text of a template (a leading slash is the root of the loader)."""
+        if not self.env.loader:
+            msg = "Environment has no loader"
+            raise FileNotFoundError(msg)
+        # Some loaders know absolute paths, so look for the name as it is first.
+        for name in dict.fromkeys([path, path.lstrip("/")]):
+            with contextlib.suppress(engine.TemplateNotFoundError):
+                return self.env.loader.get_source(self.env, name)[0]
+        msg = f"Template not found: {path}"
+        raise FileNotFoundError(msg)
 
     @override
     def isdir(self, path: str) -> bool:
@@ -63,22 +79,27 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         Returns:
             True if path is a file
         """
-        if not self.env.loader:
-            return False
-
         try:
-            self.env.loader.get_source(self.env, path)
-        except engine.TemplateNotFoundError:
+            self._get_source(path)
+        except FileNotFoundError, UnicodeDecodeError:
             return False
         else:
             return True
 
     @override
-    def cat_file(self, path: str, **kwargs: Any) -> bytes:  # ty: ignore[incompatible-method-override]
+    def cat_file(
+        self,
+        path: str,
+        start: int | None = None,
+        end: int | None = None,
+        **kwargs: Any,
+    ) -> bytes:
         """Get contents of file as bytes.
 
         Args:
             path: Path to file
+            start: First byte of the returned range
+            end: End of the returned range
             **kwargs: Additional arguments (unused)
 
         Returns:
@@ -87,51 +108,59 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         Raises:
             FileNotFoundError: If template not found or env has no loader
         """
-        if not self.env.loader:
-            msg = "Environment has no loader"
-            raise FileNotFoundError(msg)
-
-        try:
-            source, _, _ = self.env.loader.get_source(self.env, path)
-            return source.encode()
-        except engine.TemplateNotFoundError as exc:
-            msg = f"Template not found: {path}"
-            raise FileNotFoundError(msg) from exc
+        return self._get_source(path).encode()[start:end]
 
     @override
-    def cat(self, path: str | list[str], **kwargs: Any) -> bytes | dict[str, bytes]:  # ty: ignore[incompatible-method-override]
+    def cat(
+        self,
+        path: str | list[str],
+        recursive: bool = False,
+        on_error: Literal["raise", "omit", "return"] = "raise",
+        **kwargs: Any,
+    ) -> Any:
         """Get contents of file(s).
 
         Args:
-            path: Path or list of paths
+            path: Path or list of paths, may contain glob patterns
+            recursive: Whether to return all files of a directory
+            on_error: What to do with files which can't be read (if there are several)
             **kwargs: Additional arguments
 
         Returns:
             File contents as bytes or dict of path -> contents
         """
-        if isinstance(path, str):
+        # The names of templates can contain characters of glob patterns, too.
+        is_name = isinstance(path, str) and (not glob.has_magic(path) or self.isfile(path))
+        if is_name and not recursive:
             return self.cat_file(path, **kwargs)
+        return super().cat(path, recursive=recursive, on_error=on_error, **kwargs)
 
-        return {p: self.cat_file(p, **kwargs) for p in path}
-
-    async def _cat_file(self, path: str, **kwargs: Any) -> bytes:
+    async def _cat_file(
+        self,
+        path: str,
+        start: int | None = None,
+        end: int | None = None,
+        **kwargs: Any,
+    ) -> bytes:
         """Async implementation of cat_file.
 
         Args:
             path: Path to file
+            start: First byte of the returned range
+            end: End of the returned range
             **kwargs: Additional arguments
 
         Returns:
             File contents as bytes
         """
-        return self.cat_file(path, **kwargs)
+        return self.cat_file(path, start=start, end=end, **kwargs)
 
     @override
     def ls(self, path: str, detail: bool = True, **kwargs: Any) -> list[dict[str, str]] | list[str]:
         """List contents of path.
 
         Args:
-            path: The path to list
+            path: The path to list (a file gives its own entry)
             detail: If True, return a list of dictionaries, else return a list of paths
                     (relative to the root, not to the listed directory)
             **kwargs: Additional arguments (unused)
@@ -176,6 +205,8 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         relevant_templates = [template for template in templates if template.startswith(f"{path}/")]
 
         if not relevant_templates:
+            if self.isfile(path):
+                return [self.info(path)] if detail else [path]
             msg = f"Directory not found: {path}"
             raise FileNotFoundError(msg)
 
@@ -219,16 +250,7 @@ class JinjaLoaderFileSystem(fsspec.AbstractFileSystem):  # type: ignore[misc]
         **kwargs: Any,
     ) -> memory.MemoryFile:
         """Open a file."""
-        if not self.env.loader:
-            msg = "Environment has no loader"
-            raise FileNotFoundError(msg)
-
-        try:
-            source, _, _ = self.env.loader.get_source(self.env, path)
-            return memory.MemoryFile(fs=self, path=path, data=source.encode())
-        except engine.TemplateNotFoundError as exc:
-            msg = f"Template not found: {path}"
-            raise FileNotFoundError(msg) from exc
+        return memory.MemoryFile(fs=self, path=path, data=self._get_source(path).encode())
 
     async def _open_async(
         self,
