@@ -90,6 +90,19 @@ def load_icon_index() -> dict[str, dict[str, str]]:
     return index
 
 
+@functools.cache
+def _get_slug_keys() -> dict[str, str]:
+    """Return the pyconify keys of all slugs ("name" -> "path" of the icon index).
+
+    Takes a fraction of the time and memory of `load_icon_index`.
+    """
+    import gzip
+    import re
+
+    with gzip.open(ICON_FILE, "rt", encoding="utf-8") as file:
+        return dict(re.findall(r'"name": "([^"]+)", "path": "([^"]+)"', file.read()))
+
+
 if __name__ == "__main__":
     # idx = load_icon_index()
     # print(idx)
