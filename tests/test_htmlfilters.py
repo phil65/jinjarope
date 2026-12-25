@@ -1,6 +1,19 @@
+from html.parser import HTMLParser
+
 import pytest
 
+import jinjarope
 from jinjarope import htmlfilters
+
+
+class _Tags(HTMLParser):
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.tags: list[tuple[str, dict[str, str | None]]] = []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
 
 
 def test_ansi2html_uses_css_property_names():
@@ -56,3 +69,51 @@ def test_ansi2html_partial_reset_with_custom_styles():
         '<span style="background: red; color: salmon">a</span>'
         '<span style="background: red">b</span>c'
     )
+
+
+def test_ansi2html_escapes_text():
+    result = htmlfilters.ansi2html('a<b \033[31mvector<int> & "x"\033[0m <i>')
+    span = '<span style="color: red">'
+    assert result == f'a&lt;b {span}vector&lt;int&gt; &amp; "x"</span> &lt;i&gt;'
+
+
+@pytest.mark.parametrize("filters", ["ansi2html", "escape | ansi2html", "e | ansi2html"])
+def test_ansi2html_escapes_only_once(filters: str):
+    template = f"{{{{ text | {filters} }}}}"
+    result = jinjarope.Environment().render_string(template, text="\033[31m1<2\033[0m &")
+    assert result == '<span style="color: red">1&lt;2</span> &amp;'
+
+
+ATTR_VALUES = ['a 5" screen', '" x="y', "it's", "a & b", "<b>", "&amp;", "\"'"]
+
+
+@pytest.mark.parametrize("value", ATTR_VALUES)
+def test_attribute_values_are_kept(value: str):
+    elem = htmlfilters.wrap_in_elem("<i>x</i>", "p", title=value)
+    assert _Tags(elem).tags == [("p", {"title": value}), ("i", {})]
+    assert elem.endswith("><i>x</i></p>")
+    link = htmlfilters.html_link("<i>x</i>", value, title=value)
+    assert _Tags(link).tags == [("a", {"href": value, "title": value}), ("i", {})]
+    assert link.endswith("><i>x</i></a>")
+
+
+@pytest.mark.parametrize("value", ATTR_VALUES)
+@pytest.mark.parametrize("filter_name", ["escape", "e", "forceescape"])
+def test_escaped_attribute_values_are_not_escaped_again(value: str, filter_name: str):
+    template = f"{{{{ 'x' | html_link(v | {filter_name}, title=v | {filter_name}) }}}}"
+    result = jinjarope.Environment().render_string(template, v=value)
+    assert _Tags(result).tags == [("a", {"href": value, "title": value})]
+
+
+def test_quotes_in_safe_attribute_values():
+    template = """{{ 'x' | wrap_in_elem('p', data=v | safe) }}"""
+    result = jinjarope.Environment().render_string(template, v='{"a": 1}')
+    assert _Tags(result).tags == [("p", {"data": '{"a": 1}'})]
+
+
+def test_html_link_shows_link_without_text():
+    link = "https://x.y/?a=<b>&c"
+    result = htmlfilters.html_link(link=link)
+    assert result == "<a href='https://x.y/?a=&lt;b&gt;&amp;c'>https://x.y/?a=&lt;b&gt;&amp;c</a>"
+    assert htmlfilters.html_link("Test", "https://x.y") == "<a href='https://x.y'>Test</a>"
+    assert htmlfilters.html_link("Test") == "Test"

@@ -1,5 +1,6 @@
 import base64
 import functools
+import html
 import logging
 import posixpath
 import re
@@ -58,21 +59,29 @@ ANSI_RESETS: dict[int, set[int]] = {
 }
 
 
+def _escape_attr(value: Any) -> str:
+    """Escape an attribute value. Of HTML (`| escape`, `| safe`) only the quotes."""
+    if hasattr(value, "__html__"):
+        return str(value).replace('"', "&quot;").replace("'", "&#x27;")
+    return html.escape(str(value))
+
+
 def wrap_in_elem(text: str | None, tag: str, add_linebreaks: bool = False, **kwargs: Any) -> str:
     """Wrap given text in an HTML/XML tag (with attributes).
 
     If text is empty, just return an empty string.
 
     Args:
-        text: Text to wrap
+        text: Text to wrap (can contain HTML, use `escape` before for other text)
         tag: Tag to wrap text in
         add_linebreaks: Adds a linebreak before and after the text
         kwargs: additional key-value pairs to be inserted as attributes for tag.
                 Key strings will have "_" stripped from the end to allow using keywords.
+                Values get escaped.
     """
     if not text:
         return ""
-    attrs = [f'{k.rstrip("_")}="{v}"' for k, v in kwargs.items()]
+    attrs = [f'{k.rstrip("_")}="{_escape_attr(v)}"' for k, v in kwargs.items()]
     attr_str = (" " + " ".join(attrs)) if attrs else ""
     nl = "\n" if add_linebreaks else ""
     return f"<{tag}{attr_str}>{nl}{text}{nl}</{tag}>"
@@ -84,16 +93,18 @@ def html_link(text: str | None = None, link: str | None = None, **kwargs: Any) -
     If link is empty string or None, just the text will get returned.
 
     Args:
-        text: Text to show for the link
+        text: Text to show for the link (can contain HTML, use `escape` before for other text)
         link: Target url
         kwargs: additional key-value pairs to be inserted as attributes.
                 Key strings will have "_" stripped from the end to allow using keywords.
+                Values get escaped.
     """
     if not link:
         return text or ""
-    attrs = [f'{k.rstrip("_")}="{v}"' for k, v in kwargs.items()]
+    attrs = [f'{k.rstrip("_")}="{_escape_attr(v)}"' for k, v in kwargs.items()]
     attr_str = (" " + " ".join(attrs)) if attrs else ""
-    return f"<a href={link!r}{attr_str}>{text or link}</a>"
+    href = _escape_attr(link)
+    return f"<a href='{href}'{attr_str}>{text or href}</a>"
 
 
 def format_js_map(mapping: dict[str, Any] | str, indent: int = 4) -> str:
@@ -222,6 +233,8 @@ def format_xml(
 def ansi2html(ansi_string: str, styles: dict[int, dict[str, str]] | None = None) -> str:
     """Convert ansi string to colored HTML.
 
+    The text gets escaped, unless it already is (`{{ text | escape | ansi2html }}`).
+
     Args:
         ansi_string: text with ANSI color codes.
         styles: A mapping from ANSI codes to a dict with css
@@ -230,13 +243,15 @@ def ansi2html(ansi_string: str, styles: dict[int, dict[str, str]] | None = None)
         HTML string
     """
     styles = styles or ANSI_STYLES
+    is_html = hasattr(ansi_string, "__html__")
+    escape = str if is_html else functools.partial(html.escape, quote=False)
     previous_end = 0
     in_span = False
     ansi_codes: list[int] = []
     ansi_finder = re.compile("\033\\[([\\d;]*)([a-zA-z])")
     parts = []
     for match in ansi_finder.finditer(ansi_string):
-        parts.append(ansi_string[previous_end : match.start()])
+        parts.append(escape(ansi_string[previous_end : match.start()]))
         previous_end = match.end()
         params, command = match.groups()
 
@@ -276,7 +291,7 @@ def ansi2html(ansi_string: str, styles: dict[int, dict[str, str]] | None = None)
 
         in_span = True
 
-    parts.append(ansi_string[previous_end:])
+    parts.append(escape(ansi_string[previous_end:]))
     if in_span:
         parts.append("</span>")
         in_span = False
