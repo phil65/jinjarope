@@ -176,14 +176,17 @@ def autoref_link(
     """
     if not link:
         return text or ""
+    from jinjarope import inspectfilters
+
+    link = inspectfilters._unwrap_lazy(link)
     match link:
         case types.ModuleType():
             link = link.__name__
         case _ if callable(link):
             if (mod := link.__module__) != "builtins":
-                link = f"{mod}.{link.__qualname__}"  # ty: ignore[missing-attribute]
+                link = f"{mod}.{link.__qualname__}"
             else:
-                link = link.__qualname__  # ty: ignore[missing-attribute]
+                link = link.__qualname__
 
     return f"[{text or link}][{link}]"
 

@@ -817,7 +817,7 @@ template = """
 """
 
 [filters.get_annotations]
-fn = "inspect.get_annotations"
+fn = "jinjarope.inspectfilters.get_annotations"
 group = "inspect"
 icon = "mdi:annotation"
 

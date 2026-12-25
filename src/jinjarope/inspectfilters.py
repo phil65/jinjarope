@@ -156,6 +156,13 @@ def iter_baseclasses(
         yield kls
 
 
+def _unwrap_lazy(obj: Any) -> Any:
+    """Return the function behind a filter / test which gets imported on first use."""
+    from jinjarope import jinjafile
+
+    return obj.__wrapped__ if isinstance(obj, jinjafile.LazyCallable) else obj
+
+
 @functools.cache
 def get_doc(
     obj: Any,
@@ -213,6 +220,7 @@ def get_doc(
                     logger.debug(f"Failed to import {obj}: {e}")  # noqa: G004
                     return fallback
 
+    obj = _unwrap_lazy(obj)
     match obj:
         case _ if from_base_classes:
             doc = inspect.getdoc(obj)
@@ -243,6 +251,23 @@ def get_attribute(obj: Any, name: str, *default: Any) -> Any:
     return getattr(obj, name, *default)
 
 
+def get_annotations(obj: Any, **kwargs: Any) -> dict[str, Any]:
+    """Return the annotations of a callable, class or module.
+
+    They are returned as text if they can't be evaluated (names imported only under
+    `TYPE_CHECKING`).
+
+    Args:
+        obj: Object to get annotations for
+        kwargs: Keyword arguments passed to `inspect.get_annotations`
+    """
+    obj = _unwrap_lazy(obj)
+    try:
+        return inspect.get_annotations(obj, **kwargs)
+    except NameError:
+        return inspect.get_annotations(obj, format=annotationlib.Format.STRING)
+
+
 def get_argspec(obj: Any, remove_self: bool = True) -> inspect.FullArgSpec:
     """Return a cleaned-up FullArgSpec for given callable.
 
@@ -252,27 +277,40 @@ def get_argspec(obj: Any, remove_self: bool = True) -> inspect.FullArgSpec:
         obj: A callable python object
         remove_self: Whether to remove "self" argument from method argspecs
     """
-    if inspect.isfunction(obj):
-        argspec = inspect.getfullargspec(obj)
-    elif inspect.ismethod(obj):
-        argspec = inspect.getfullargspec(obj)
-        if remove_self:
-            del argspec.args[0]
-    elif inspect.isclass(obj):
-        if obj.__init__ is object.__init__:  # to avoid an error
-            argspec = inspect.getfullargspec(lambda self: None)
-        else:
-            argspec = inspect.getfullargspec(obj.__init__)
-        if remove_self:
-            del argspec.args[0]
-    elif callable(obj):
-        argspec = inspect.getfullargspec(obj.__call__)
-        if remove_self:
-            del argspec.args[0]
-    else:
+    obj = _unwrap_lazy(obj)
+    if not callable(obj):
         msg = f"{obj} is not callable"
         raise TypeError(msg)
-    return argspec
+    try:
+        sig = _get_signature(obj if remove_self else _get_function(obj))
+    except ValueError:  # builtins without signature, like `dict`
+        return inspect.FullArgSpec([], "args", "kwargs", None, [], None, {})
+    kinds = inspect.Parameter
+    params = sig.parameters.values()
+    args = [p for p in params if p.kind in {kinds.POSITIONAL_ONLY, kinds.POSITIONAL_OR_KEYWORD}]
+    kwonly = [p for p in params if p.kind is kinds.KEYWORD_ONLY]
+    annotations = {p.name: p.annotation for p in params} | {"return": sig.return_annotation}
+    return inspect.FullArgSpec(
+        args=[p.name for p in args],
+        varargs=next((p.name for p in params if p.kind is kinds.VAR_POSITIONAL), None),
+        varkw=next((p.name for p in params if p.kind is kinds.VAR_KEYWORD), None),
+        defaults=tuple(p.default for p in args if p.default is not kinds.empty) or None,
+        kwonlyargs=[p.name for p in kwonly],
+        kwonlydefaults={p.name: p.default for p in kwonly if p.default is not kinds.empty} or None,
+        annotations={k: v for k, v in annotations.items() if v is not kinds.empty},
+    )
+
+
+def _get_function(obj: Any) -> Any:
+    """Return the function behind a method, class or instance, whose signature has `self`."""
+    if inspect.ismethod(obj):
+        return obj.__func__
+    if inspect.isclass(obj):
+        if obj.__init__ is not object.__init__:
+            return obj.__init__
+        return obj.__new__ if obj.__new__ is not object.__new__ else lambda self: None
+    call = type(obj).__call__
+    return call if inspect.isfunction(call) else obj
 
 
 def get_deprecated_message(obj: Any) -> str | None:
@@ -311,6 +349,10 @@ def get_signature(obj: Callable[..., Any]) -> inspect.Signature:
     Args:
         obj: Callable to get a signature for.
     """
+    return _get_signature(obj)
+
+
+def _get_signature(obj: Callable[..., Any]) -> inspect.Signature:
     try:
         return inspect.signature(obj)
     except NameError:  # annotation names imported only under TYPE_CHECKING (PEP 649)
@@ -338,8 +380,26 @@ def get_file(obj: HasCodeType) -> pathlib.Path | None:
         obj: Object to get file for
     """
     with contextlib.suppress(TypeError):
-        return pathlib.Path(inspect.getfile(obj))
+        return pathlib.Path(inspect.getfile(inspect.unwrap(_unwrap_lazy(obj))))
     return None
+
+
+def _for_lazy(test: Callable[[Any], bool]) -> Callable[[Any], bool]:
+    """Make a test look at the function behind a filter / test, not at its lazy proxy."""
+
+    @functools.wraps(test)
+    def wrapper(obj: Any) -> bool:
+        return test(_unwrap_lazy(obj))
+
+    return wrapper
+
+
+is_class = _for_lazy(inspect.isclass)
+is_function = _for_lazy(inspect.isfunction)
+is_routine = _for_lazy(inspect.isroutine)
+is_generatorfunction = _for_lazy(inspect.isgeneratorfunction)
+is_coroutinefunction = _for_lazy(inspect.iscoroutinefunction)
+is_asyncgenfunction = _for_lazy(inspect.isasyncgenfunction)
 
 
 def iter_union_types(

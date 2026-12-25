@@ -253,7 +253,7 @@ True!
 
 
 [tests.routine]
-fn = "inspect.isroutine"
+fn = "jinjarope.inspectfilters.is_routine"
 group = "inspect"
 
 [tests.routine.examples.basic]
@@ -277,7 +277,7 @@ True!
 
 
 [tests.class]
-fn = "inspect.isclass"
+fn = "jinjarope.inspectfilters.is_class"
 group = "inspect"
 
 [tests.class.examples.basic]
@@ -301,7 +301,7 @@ True!
 
 
 [tests.function]
-fn = "inspect.isfunction"
+fn = "jinjarope.inspectfilters.is_function"
 group = "inspect"
 
 [tests.function.examples.basic]
@@ -313,7 +313,7 @@ True!
 
 
 [tests.generatorfunction]
-fn = "inspect.isgeneratorfunction"
+fn = "jinjarope.inspectfilters.is_generatorfunction"
 group = "inspect"
 
 [tests.generatorfunction.examples.basic]
@@ -337,7 +337,7 @@ True!
 
 
 [tests.coroutinefunction]
-fn = "inspect.iscoroutinefunction"
+fn = "jinjarope.inspectfilters.is_coroutinefunction"
 group = "inspect"
 
 [tests.coroutinefunction.examples.basic]
@@ -374,7 +374,7 @@ True!
 
 
 [tests.asyncgenfunction]
-fn = "inspect.isasyncgenfunction"
+fn = "jinjarope.inspectfilters.is_asyncgenfunction"
 group = "inspect"
 
 [tests.asyncgenfunction.examples.basic]
