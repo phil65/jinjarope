@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import jinjarope
+from jinjarope import envglobals
 
 
 if TYPE_CHECKING:
@@ -108,6 +109,23 @@ def test_contains_with_undecodable_file(tmp_path: pathlib.Path):
 
 
 @pytest.mark.parametrize(
+    "name", ["x" * 300, "a line\nand {{ another }}\n" * 300, "missing-dep://x"]
+)
+def test_names_that_cannot_be_loaded(name: str, monkeypatch: pytest.MonkeyPatch):
+    def load_file(path: str) -> str:
+        if path.startswith("missing-dep://"):
+            raise ImportError("Install missing-dep")
+        return load_file_cached(path)
+
+    load_file_cached = envglobals.load_file_cached
+    monkeypatch.setattr(envglobals, "load_file_cached", load_file)
+    env = jinjarope.Environment()
+    env.setup_loader()
+    assert name not in env
+    assert env.render_string("{{ name is template }}", name=name) == "False"
+
+
+@pytest.mark.parametrize(
     ("dct", "expected"),
     [
         ({"type": "dict", "mapping": {"a": "b"}}, jinjarope.DictLoader({"a": "b"})),
@@ -152,6 +170,19 @@ def test_from_json_rewrite_loader():
         }
     )
     assert env.render_template("a") == "B"
+
+
+def test_rewrite_loader_in_a_jinjafile(tmp_path: pathlib.Path):
+    path = tmp_path / "file.toml"
+    path.write_text("""
+[[loaders]]
+type = "rewrite"
+rewrite_fn = "posixpath.join"
+loader = {type = "dict", mapping = {"a" = "b"}}
+""")
+    env = jinjarope.Environment()
+    env.load_jinja_file(path)
+    assert env.render_template("a") == "a/b"
 
 
 def test_from_json_unknown_type():

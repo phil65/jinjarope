@@ -1,5 +1,6 @@
 """Template loaders (native, no jinja2 dependency)."""
 
+import errno
 from importlib import resources
 import os
 import pathlib
@@ -13,6 +14,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from jinjarope.environment import Template
+
+
+# The operating system's answer to text that can't be a file name (too long, on Windows also
+# with characters such as a line break)
+_NO_FILE_NAME = {errno.ENAMETOOLONG, errno.EINVAL}
 
 
 def _split_template_path(template: str) -> list[str]:
@@ -64,7 +70,11 @@ class BaseLoader:
         for candidate in dict.fromkeys(names):
             try:
                 self.get_source(None, candidate)
-            except engine.TemplateNotFoundError, UnicodeDecodeError:
+            except engine.TemplateNotFoundError, UnicodeDecodeError, ImportError, TypeError:
+                continue  # Import-/TypeError: a URL that needs a missing package or more settings
+            except OSError as e:
+                if e.errno not in _NO_FILE_NAME:
+                    raise
                 continue
             return True
         return False
@@ -461,6 +471,8 @@ def from_json(
                         dct_copy["loaders"] = [from_json(i) for i in dct_copy["loaders"]]
                     case "rewrite":
                         dct_copy["loader"] = from_json(dct_copy["loader"])
+                        if isinstance(fn := dct_copy["rewrite_fn"], str):  # a dotted path
+                            dct_copy["rewrite_fn"] = utils.resolve(fn)
                 loader = kls(**dct_copy)
                 if prefix:
                     loader = prefix / loader
