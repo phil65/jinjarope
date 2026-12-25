@@ -1,12 +1,15 @@
 import typer as t
 
 import jinjarope
+from jinjarope.undefined import UNDEFINED_BEHAVIOR
 
 
 CFG_HELP = "JinjaFiles to load."
 OUT_HELP = "Output path for resolved template. If not given, print to stdout."
 IN_HELP = "Path to a (remote) template file."
-UNDEF_HELP = "Set undefined behavior. Overrides JinjaFiles settings."
+UNDEF_HELP = (
+    f"Set undefined behavior ({', '.join(UNDEFINED_BEHAVIOR)}). Overrides JinjaFiles settings."
+)
 TRIM_HELP = "Trim blocks. Overrides JinjaFiles settings."
 
 CFG_CMDS = ["-j", "--jinja-file"]
@@ -29,7 +32,7 @@ cli = t.Typer(
 @cli.command()
 def render(
     template_path: str = t.Option(
-        None,
+        ...,
         *IN_CMDS,
         help=IN_HELP,
         show_default=False,
@@ -68,6 +71,9 @@ def render(
         undefined: Set undefined behavior. Overrides JinjaFiles settings.
         trim_blocks: Trim blocks. Overrides JinjaFiles settings.
     """
+    if undefined and undefined not in UNDEFINED_BEHAVIOR:
+        msg = f"{undefined!r} is not one of {', '.join(map(repr, UNDEFINED_BEHAVIOR))}."
+        raise t.BadParameter(msg, param_hint=" / ".join(UNDEF_CMDS))
     env = jinjarope.Environment()
     for path in cfg_files or []:
         env.load_jinja_file(path)
