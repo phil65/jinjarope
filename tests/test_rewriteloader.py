@@ -32,5 +32,13 @@ def test_rewrite_loader_lists_templates_of_wrapped_loader():
     assert "a.md" in jinjarope.Environment(loader=loader)
 
 
+@pytest.mark.parametrize(("result", "expected"), [("", ""), ("new", "new"), (None, "old")])
+def test_rewritten_text_can_be_empty(result: str | None, expected: str):
+    loader = jinjarope.RewriteLoader(
+        jinjarope.DictLoader({"a": "old"}), lambda _path, _text: result
+    )
+    assert jinjarope.Environment(loader=loader).render_template("a") == expected
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
