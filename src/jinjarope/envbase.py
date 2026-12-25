@@ -9,6 +9,7 @@ import os
 import pathlib
 import time
 from typing import TYPE_CHECKING, Any
+import weakref
 
 import jinjarope
 from jinjarope import engine, envglobals, jinjafile, loaders, utils
@@ -30,6 +31,35 @@ DEFAULT_JINJA_FILES = (
     "humanize_filters.toml",
     "llm_filters.toml",
 )
+
+
+class _BoundItem(jinjafile.LazyCallable):
+    """A method of an environment as filter / test, without keeping the environment alive.
+
+    Template engines hold their filters where Python's garbage collector can't see them:
+    an environment whose own methods are among them would never be freed.
+    """
+
+    __slots__ = ("_method",)
+
+    def __init__(self, method: Callable[..., Any]) -> None:
+        self._method = weakref.WeakMethod(method)
+
+    @property
+    def __wrapped__(self) -> Callable[..., Any]:
+        if (method := self._method()) is None:
+            msg = "The environment of this filter / test doesn't exist any more"
+            raise ReferenceError(msg)
+        return method
+
+    def __eq__(self, other: object) -> bool:
+        return self._method == other._method if isinstance(other, _BoundItem) else NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(self._method)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._method()!r})"
 
 
 class EnvironmentBase:
@@ -97,12 +127,12 @@ class EnvironmentBase:
     def _get_bound_items(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         """Return the (filters, tests, globals) which belong to this very environment."""
         filters = {
-            "render_template": self.render_template,
-            "render_string": self.render_string,
-            "render_file": self.render_file,
-            "evaluate": self.evaluate,
+            "render_template": _BoundItem(self.render_template),
+            "render_string": _BoundItem(self.render_string),
+            "render_file": _BoundItem(self.render_file),
+            "evaluate": _BoundItem(self.evaluate),
         }
-        tests = {"template": self.__contains__}
+        tests = {"template": _BoundItem(self.__contains__)}
         return filters, tests, {"filters": self.filters, "tests": self.tests}
 
     def get_source(self, template_name: str) -> str:
