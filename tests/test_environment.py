@@ -252,6 +252,121 @@ def test_get_config():
     assert config.trim_blocks is True
 
 
+PAGE = "{% if true %}\nx\n{% endif %}\n<< 1 >>"
+
+
+def test_changed_settings_apply_to_rendered_templates(tmp_path: pathlib.Path):
+    env = jinjarope.Environment(loader=jinjarope.DictLoader({"a": PAGE}))
+    assert env.render_template("a") == "x\n<< 1 >>"
+    env.trim_blocks = False
+    assert env.render_template("a") == "\nx\n\n<< 1 >>"
+    file = tmp_path / "syntax.toml"
+    file.write_text('[config]\nvariable_start_string = "<<"\nvariable_end_string = ">>"\n')
+    env.load_jinja_file(file)
+    assert env.render_template("a") == "\nx\n\n1"
+
+
+def test_load_jinja_file_object(tmp_path: pathlib.Path):
+    path = tmp_path / "file.toml"
+    path.write_text('[filters.up]\nfn = "str.upper"\ngroup = "x"\n[config]\ntrim_blocks = false\n')
+    env = jinjarope.Environment()
+    env.load_jinja_file(jinjarope.JinjaFile(path))
+    assert env.render_string("{{ 'a' | up }}") == "A"
+    assert env.trim_blocks is False
+
+
+def test_added_templates_can_be_added_again_after_loader_change(tmp_path: pathlib.Path):
+    page, folder = tmp_path / "page.md", tmp_path / "folder"
+    folder.mkdir()
+    page.write_text("page")
+    (folder / "part.md").write_text("part")
+    env = jinjarope.Environment()
+    for change in ("setup_loader", "loader", "inherit_from"):
+        env.add_template(page)
+        env.add_template_path(folder)
+        loader = env.loader
+        env.add_template(page)
+        env.add_template_path(folder)
+        assert env.loader is loader  # nothing new
+        assert env.render_template(str(page)) == "page"
+        assert env.render_template("part.md") == "part"
+        match change:
+            case "setup_loader":
+                env.setup_loader(static={"other.md": ""}, fsspec_paths=False)
+            case "loader":
+                env.loader = None
+            case "inherit_from":
+                env.inherit_from(jinjarope.Environment())
+        assert "part.md" not in env
+
+
+def test_added_template_is_updated(tmp_path: pathlib.Path):
+    page = tmp_path / "page.md"
+    env = jinjarope.Environment()
+    for text in ("first", "second one"):
+        page.write_text(text)
+        env.add_template(page)
+        assert env.render_template(str(page)) == text
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        ("{% for %}", jinjarope.TemplateSyntaxError),
+        ("{{ missing }}", jinjarope.TemplateRenderError),
+        ("{{ 'x' | int }}", jinjarope.TemplateRenderError),
+        ("{% include 'nope.md' %}", jinjarope.TemplateNotFoundError),
+    ],
+)
+def test_errors_of_templates_and_strings(source: str, error: type[Exception]):
+    env = jinjarope.Environment(loader=jinjarope.DictLoader({"a": source}))
+    for render in (
+        lambda: env.render_template("a"),
+        lambda: env.get_template("a").render(),
+        lambda: env.render_string(source),
+    ):
+        with pytest.raises(error) as info:
+            render()
+        assert info.type is error
+        assert info.value.__cause__ is not None
+
+
+def test_exceptions_of_functions_in_templates_are_not_converted():
+    env = jinjarope.Environment(loader=jinjarope.DictLoader({"a": "{{ fn() }}"}))
+    env.globals["fn"] = lambda: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        env.render_template("a")
+
+
+@pytest.mark.parametrize("trim_blocks", [True, False])
+@pytest.mark.parametrize("lstrip_blocks", [True, False])
+@pytest.mark.parametrize("keep_trailing_newline", [True, False])
+@pytest.mark.parametrize(
+    "block",
+    [
+        "{% block b %}\n- one\n- two\n{% endblock %}",
+        "{% block b %}\n\n  x\n\n  {% endblock %}",
+        "{% block b %}\r\nx\r\n{% endblock %}",
+        "{% block b +%}\nx\n  {%+ endblock %}",
+        "{% block b -%}\n  x\n{%- endblock %}",
+        "{% block b %}  {% endblock %}",
+        "{% block b %}\n{% endblock %}",
+        "{% block b %}{% if true %}\nx\n{% endif %}\n{% endblock %}",
+    ],
+)
+def test_single_block_is_rendered_like_in_the_page(
+    block: str, trim_blocks: bool, lstrip_blocks: bool, keep_trailing_newline: bool
+):
+    settings = {
+        "trim_blocks": trim_blocks,
+        "lstrip_blocks": lstrip_blocks,
+        "keep_trailing_newline": keep_trailing_newline,
+    }
+    env = jinjarope.Environment(loader=jinjarope.DictLoader({"a": f"<{block}>"}), **settings)
+    page = env.render_template("a")
+    assert env.render_template("a", block_name="b") == page.removeprefix("<").removesuffix(">")
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
 
