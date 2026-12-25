@@ -84,5 +84,13 @@ def test_get_source_not_found():
         loader.get_source(jinjarope.Environment(), "nonexistent/template")
 
 
+def test_path_through_template_is_not_found():
+    loader = configloaders.NestedDictLoader({"a": "text"})
+    with pytest.raises(jinjarope.TemplateNotFoundError):
+        loader.get_source(None, "a/b")
+    env = jinjarope.Environment(loader=loader | jinjarope.DictLoader({"a/b": "fallback"}))
+    assert env.render_template("a/b") == "fallback"
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

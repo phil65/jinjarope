@@ -1,6 +1,13 @@
+from typing import TYPE_CHECKING, Any
+
 import pytest
 
 import jinjarope
+from jinjarope import envglobals
+
+
+if TYPE_CHECKING:
+    import pathlib
 
 
 def test_prefix_loader():
@@ -54,6 +61,133 @@ def test_choiceloader():
     assert repr(loader)
     assert bool(loader)
     assert list(loader) == [ld]
+
+
+def _load(name: str) -> str | None:
+    return "hi" if name == "a" else None
+
+
+@pytest.mark.parametrize(
+    ("loader", "name"),
+    [
+        (jinjarope.FunctionLoader(_load), "a"),
+        (jinjarope.DictLoader({}) | jinjarope.FunctionLoader(_load), "a"),
+        ("p" / jinjarope.FunctionLoader(_load), "p/a"),
+        (jinjarope.RewriteLoader(jinjarope.FunctionLoader(_load), lambda _path, text: text), "a"),
+        (jinjarope.FsSpecProtocolPathLoader(), "tests/testresources/testfile.jinja"),
+        (jinjarope.get_loader(fsspec_paths=True), "tests/testresources/testfile.jinja"),
+        (jinjarope.DictLoader({"./a": "hi"}), "./a"),
+        (jinjarope.DictLoader({"a": "hi"}), "./a"),
+        (jinjarope.DictLoader({"x://a/b": "hi"}), "x://a/b"),
+    ],
+)
+def test_contains(loader: jinjarope.BaseLoader, name: str):
+    env = jinjarope.Environment(loader=loader)
+    for container in (loader, env):
+        assert name in container
+        assert "missing" not in container
+    assert env.render_string("{{ name is template }}", name=name) == "True"
+    assert env.render_string("{{ 'missing' is template }}") == "False"
+
+
+def test_contains_with_file_url(tmp_path: pathlib.Path):
+    path = tmp_path / "x.jinja"
+    path.write_text("hi")
+    env = jinjarope.Environment()
+    assert "x.jinja" not in env
+    env.setup_loader()
+    assert path.as_uri() in env
+    assert path in env
+    assert f"{path.as_uri()}.missing" not in env
+
+
+def test_contains_with_undecodable_file(tmp_path: pathlib.Path):
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG\xff")
+    loader = jinjarope.FileSystemLoader(tmp_path)
+    assert "logo.png" not in loader
+    assert "logo.png" not in jinjarope.Environment(loader=loader)
+
+
+@pytest.mark.parametrize(
+    "name", ["x" * 300, "a line\nand {{ another }}\n" * 300, "missing-dep://x"]
+)
+def test_names_that_cannot_be_loaded(name: str, monkeypatch: pytest.MonkeyPatch):
+    def load_file(path: str) -> str:
+        if path.startswith("missing-dep://"):
+            raise ImportError("Install missing-dep")
+        return load_file_cached(path)
+
+    load_file_cached = envglobals.load_file_cached
+    monkeypatch.setattr(envglobals, "load_file_cached", load_file)
+    env = jinjarope.Environment()
+    env.setup_loader()
+    assert name not in env
+    assert env.render_string("{{ name is template }}", name=name) == "False"
+
+
+@pytest.mark.parametrize(
+    ("dct", "expected"),
+    [
+        ({"type": "dict", "mapping": {"a": "b"}}, jinjarope.DictLoader({"a": "b"})),
+        (
+            {"type": "dict", "mapping": {"a": "b"}, "prefix": "p"},
+            jinjarope.PrefixLoader({"p": jinjarope.DictLoader({"a": "b"})}),
+        ),
+        (
+            {"type": "prefix", "mapping": {"p": {"type": "dict", "mapping": {"a": "b"}}}},
+            jinjarope.PrefixLoader({"p": jinjarope.DictLoader({"a": "b"})}),
+        ),
+        (
+            {
+                "type": "choice",
+                "loaders": [
+                    {"type": "filesystem", "searchpath": "x"},
+                    {"type": "dict", "mapping": {"a": "b"}},
+                ],
+            },
+            jinjarope.ChoiceLoader([
+                jinjarope.FileSystemLoader("x"),
+                jinjarope.DictLoader({"a": "b"}),
+            ]),
+        ),
+    ],
+)
+def test_from_json(dct: dict[str, Any], expected: jinjarope.BaseLoader):
+    assert jinjarope.get_loader_from_json(dct) == expected
+
+
+def test_from_json_nested_dict_loader():
+    env = jinjarope.Environment(loader={"type": "nested_dict", "mapping": {"x": {"a": "b"}}})
+    assert env.render_template("x/a") == "b"
+
+
+def test_from_json_rewrite_loader():
+    env = jinjarope.Environment(
+        loader={
+            "type": "rewrite",
+            "loader": {"type": "dict", "mapping": {"a": "b"}},
+            "rewrite_fn": lambda _path, text: text.upper(),
+        }
+    )
+    assert env.render_template("a") == "B"
+
+
+def test_rewrite_loader_in_a_jinjafile(tmp_path: pathlib.Path):
+    path = tmp_path / "file.toml"
+    path.write_text("""
+[[loaders]]
+type = "rewrite"
+rewrite_fn = "posixpath.join"
+loader = {type = "dict", mapping = {"a" = "b"}}
+""")
+    env = jinjarope.Environment()
+    env.load_jinja_file(path)
+    assert env.render_template("a") == "a/b"
+
+
+def test_from_json_unknown_type():
+    with pytest.raises(ValueError, match="Unknown loader type 'bogus'"):
+        jinjarope.get_loader_from_json({"type": "bogus"})
 
 
 if __name__ == "__main__":
