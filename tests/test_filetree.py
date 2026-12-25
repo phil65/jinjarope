@@ -1,4 +1,5 @@
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -9,7 +10,7 @@ if TYPE_CHECKING:
     import pathlib
 
 
-def _tree(path: pathlib.Path, **kwargs: bool) -> list[str]:
+def _tree(path: pathlib.Path, **kwargs: Any) -> list[str]:
     text = get_directory_tree(path, show_icons=False, show_size=False, **kwargs)
     return text.splitlines()[1:]
 
@@ -53,3 +54,48 @@ def test_directory_containing_only_a_loop_is_empty(tmp_path: pathlib.Path):
     _link(sub / "loop", sub)
     assert _tree(tmp_path) == ["┗━━  f.txt"]
     assert _tree(tmp_path, hide_empty=False) == ["┣━━  sub", "┃   ┗━━  loop", "┗━━  f.txt"]
+
+
+@pytest.fixture
+def project(tmp_path: pathlib.Path) -> pathlib.Path:
+    folder = tmp_path / "project"
+    (folder / "src" / "pkg").mkdir(parents=True)
+    (folder / "assets").mkdir()
+    (folder / "empty").mkdir()
+    for name in ("setup.py", "b.txt", "src/pkg/main.py", "src/data.bin", "assets/a.png"):
+        (folder / name).touch()
+    return folder
+
+
+@pytest.mark.parametrize("pattern", [r".*\.py$", re.compile(r".*\.py$")])
+def test_include_pattern_finds_files_in_folders(project: pathlib.Path, pattern):
+    assert _tree(project, include_pattern=pattern) == [
+        "┣━━  src",
+        "┃   ┗━━  pkg",
+        "┃       ┗━━  main.py",
+        "┗━━  setup.py",
+    ]
+
+
+def test_exclude_pattern(project: pathlib.Path):
+    assert _tree(project, exclude_pattern="src|.*png") == ["┣━━  b.txt", "┗━━  setup.py"]
+
+
+def test_folders_at_max_depth_are_not_empty(project: pathlib.Path):
+    folders = ["┣━━  assets", "┣━━  src"]
+    files = ["┣━━  b.txt", "┗━━  setup.py"]
+    assert _tree(project, max_depth=0) == folders + files
+    folders.insert(1, "┣━━  empty")
+    assert _tree(project, max_depth=0, hide_empty=False) == folders + files
+    (project / "b.txt").unlink()
+    (project / "setup.py").unlink()
+    assert _tree(project, max_depth=0) == ["┣━━  assets", "┗━━  src"]
+
+
+def test_folders_come_first_in_reverse_order(project: pathlib.Path):
+    assert _tree(project, max_depth=0, reverse_sort=True) == [
+        "┣━━  src",
+        "┣━━  assets",
+        "┣━━  setup.py",
+        "┗━━  b.txt",
+    ]

@@ -34,8 +34,8 @@ class TreeOptions:
     show_permissions: bool = False
     show_icons: bool = True
     max_depth: int | None = None
-    include_pattern: Pattern[str] | None = None
-    exclude_pattern: Pattern[str] | None = None
+    include_pattern: Pattern[str] | str | None = None
+    exclude_pattern: Pattern[str] | str | None = None
     allowed_extensions: set[str] | None = None
     hide_empty: bool = True
     sort_criteria: SortCriteria = SortCriteria.NAME
@@ -97,15 +97,14 @@ class DirectoryTree:
         self.root_path = to_upath(root_path)
         self.options = options or TreeOptions()
 
-    def _get_sort_key(self, path: upath.UPath) -> tuple[bool, Any]:
+    def _get_sort_key(self, path: upath.UPath) -> Any:
         """Generate sort key based on current sort criteria.
 
         Args:
             path: Path to get sort key for.
 
         Returns:
-            Tuple containing boolean indicating if path is a directory and
-            the sort key based on the selected criteria.
+            The sort key based on the selected criteria.
         """
         info = _get_path_info(path)
         criteria_keys = {
@@ -114,8 +113,7 @@ class DirectoryTree:
             SortCriteria.DATE: lambda: (info["mtime"],),
             SortCriteria.EXTENSION: lambda: (info["extension"], info["name"].lower()),
         }
-        # Always sort directories first within each category
-        return not path.is_dir(), criteria_keys[self.options.sort_criteria]()  # type: ignore[no-untyped-call]
+        return criteria_keys[self.options.sort_criteria]()  # type: ignore[no-untyped-call]
 
     def _should_include(self, path: upath.UPath) -> bool:
         """Check if path should be included based on filters.
@@ -131,10 +129,12 @@ class DirectoryTree:
         if not self.options.show_hidden and name.startswith("."):
             return False
 
-        if self.options.include_pattern and not self.options.include_pattern.match(name):
+        include, exclude = self.options.include_pattern, self.options.exclude_pattern
+        # Directories always pass: `hide_empty` removes those without a matching file.
+        if include and not re.match(include, name) and not path.is_dir():
             return False
 
-        if self.options.exclude_pattern and self.options.exclude_pattern.match(name):
+        if exclude and re.match(exclude, name):
             return False
 
         return not (
@@ -145,23 +145,20 @@ class DirectoryTree:
     def _is_directory_empty_after_filters(
         self,
         directory: upath.UPath,
-        depth: int = 0,
         parents: frozenset[upath.UPath] = frozenset(),
     ) -> bool:
         """Recursively check if directory is empty after applying all filters.
 
+        Contents below `max_depth` count, too.
+
         Args:
             directory: Directory to check.
-            depth: Current depth of recursion.
             parents: Resolved paths of the directories this one was reached through.
 
         Returns:
             True if directory has no visible contents after filtering,
             False otherwise.
         """
-        if self.options.max_depth is not None and depth > self.options.max_depth:
-            return True
-
         try:
             parents |= {directory.resolve()}
             # Get all paths and apply filters
@@ -178,7 +175,7 @@ class DirectoryTree:
                     if path.resolve() in parents:
                         continue
                     # If a directory is not empty, this directory is not empty
-                    if not self._is_directory_empty_after_filters(path, depth + 1, parents):
+                    if not self._is_directory_empty_after_filters(path, parents):
                         return False
                 else:
                     # If we find any visible file, directory is not empty
@@ -225,6 +222,7 @@ class DirectoryTree:
                 key=self._get_sort_key,
                 reverse=self.options.reverse_sort,
             )
+            paths.sort(key=lambda path: not path.is_dir())  # Always list directories first
         except (PermissionError, OSError) as e:
             print(f"Error accessing {directory}: {e}")
             return entries
@@ -238,7 +236,7 @@ class DirectoryTree:
             if (
                 path.is_dir()
                 and self.options.hide_empty
-                and self._is_directory_empty_after_filters(path, depth + 1)
+                and self._is_directory_empty_after_filters(path)
             ):
                 continue
             visible_paths.append(path)
@@ -313,8 +311,8 @@ def get_directory_tree(
     show_permissions: bool = False,
     show_icons: bool = True,
     max_depth: int | None = None,
-    include_pattern: Pattern[str] | None = None,
-    exclude_pattern: Pattern[str] | None = None,
+    include_pattern: Pattern[str] | str | None = None,
+    exclude_pattern: Pattern[str] | str | None = None,
     allowed_extensions: set[str] | None = None,
     hide_empty: bool = True,
     sort_criteria: SortCriteria = SortCriteria.NAME,
@@ -331,8 +329,8 @@ def get_directory_tree(
         show_permissions: Whether to show file permissions
         show_icons: Whether to show icons for files/directories
         max_depth: Maximum depth to traverse (None for unlimited)
-        include_pattern: Regex pattern for files/directories to include
-        exclude_pattern: Regex pattern for files/directories to exclude
+        include_pattern: Regex pattern for the names of files to include (matched from the start)
+        exclude_pattern: Regex pattern for the names of files and directories to exclude
         allowed_extensions: Set of allowed file extensions
         hide_empty: Whether to hide empty directories
         sort_criteria: Criteria for sorting entries
