@@ -56,3 +56,25 @@ def test_ansi2html_partial_reset_with_custom_styles():
         '<span style="background: red; color: salmon">a</span>'
         '<span style="background: red">b</span>c'
     )
+
+
+@pytest.mark.parametrize(("position", "html"), [("head", "<header>"), ("body", "<body-content>")])
+def test_inject_javascript_rejects_tag_prefixes(position: htmlfilters.Position, html: str):
+    with pytest.raises(ValueError, match=f"Could not find {position} tag"):
+        htmlfilters.inject_javascript(html, "run()", position=position)
+
+
+@pytest.mark.parametrize(
+    ("position", "expected"),
+    [
+        ("head", '<HEAD lang="en">|x</HEAD><Body>y</Body>'),
+        ("end_head", '<HEAD lang="en">x|</HEAD><Body>y</Body>'),
+        ("body", '<HEAD lang="en">x</HEAD><Body>|y</Body>'),
+        ("end_body", '<HEAD lang="en">x</HEAD><Body>y|</Body>'),
+    ],
+)
+def test_inject_javascript_preserves_tag_case(position: htmlfilters.Position, expected: str):
+    result = htmlfilters.inject_javascript(
+        '<HEAD lang="en">x</HEAD><Body>y</Body>', "run()", position=position
+    )
+    assert result == expected.replace("|", "<script>run()</script>")

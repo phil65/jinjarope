@@ -492,8 +492,8 @@ def inject_javascript[ContentType: (str, bytes)](
 
     # Define the injection patterns
     patterns = {
-        "body": (r"<body[^>]*>", lambda m: f"{m.group(0)}{script_tag}"),
-        "head": (r"<head[^>]*>", lambda m: f"{m.group(0)}{script_tag}"),
+        "body": (r"<body(?=[\s/>])[^>]*>", lambda m: f"{m.group(0)}{script_tag}"),
+        "head": (r"<head(?=[\s/>])[^>]*>", lambda m: f"{m.group(0)}{script_tag}"),
         "end_head": (r"</head>", lambda m: f"{script_tag}{m.group(0)}"),
         "end_body": (r"</body>", lambda m: f"{script_tag}{m.group(0)}"),
     }
@@ -503,7 +503,7 @@ def inject_javascript[ContentType: (str, bytes)](
         raise ValueError(msg)
 
     pattern, replacement = patterns[position]
-    modified_content = re.sub(pattern, replacement, working_content, count=1)
+    modified_content = re.sub(pattern, replacement, working_content, count=1, flags=re.IGNORECASE)
 
     # If no substitution was made, the tag wasn't found
     if modified_content == working_content:
