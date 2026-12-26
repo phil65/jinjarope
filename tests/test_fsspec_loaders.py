@@ -131,3 +131,21 @@ def test_filesystem_loader_path_through_file_is_not_found(tmp_path: pathlib.Path
     assert "a/b" not in loader
     env = environment.Environment(loader=loader | jinjarope.DictLoader({"a/b": "fallback"}))
     assert env.render_template("a/b") == "fallback"
+
+
+def test_nested_memory_templates_have_relative_names():
+    import fsspec
+
+    fs = fsspec.filesystem("memory")
+    with fs.open("/nested/listed.jinja", "wb") as stream:
+        stream.write(b"nested")
+    try:
+        loader = fsspecloaders.FsSpecFileSystemLoader(fs)
+        assert "nested/listed.jinja" in loader.list_templates()
+        assert "pfx/nested/listed.jinja" in ("pfx" / loader).list_templates()
+        assert (
+            environment.Environment(loader=loader).get_template("nested/listed.jinja").render()
+            == "nested"
+        )
+    finally:
+        fs.rm("/nested/listed.jinja")

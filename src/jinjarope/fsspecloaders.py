@@ -151,7 +151,7 @@ class FsSpecFileSystemLoader(loaders_.BaseLoader):
 
     def list_templates(self) -> list[str]:
         return [
-            f"{path}{self.fs.sep}{f}" if path else f
+            f"{path}{self.fs.sep}{f}".lstrip(self.fs.sep)
             for path, _dirs, files in self.fs.walk(self.fs.root_marker)
             for f in files
         ]
