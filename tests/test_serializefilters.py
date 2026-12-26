@@ -1,10 +1,14 @@
 import datetime as dt
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 import jinjarope
 from jinjarope import serializefilters
+
+
+if TYPE_CHECKING:
+    import pathlib
 
 
 DATE = dt.date(2024, 1, 1)
@@ -69,3 +73,76 @@ def test_dig_keep_path_with_repeated_keys():
 def test_dig_skips_other_list_items(item):
     data = {"plugins": [item, {"search": 2}]}
     assert serializefilters.dig(data, "plugins", "search") == 2  # noqa: PLR2004
+
+
+UNSAFE_YAML = [
+    "!!python/object/apply:os.getcwd []",
+    "!!python/name:os.getcwd",
+    "!!python/object/new:pathlib.Path [a]",
+    "!!python/module:os",
+    "!ENV PATH",
+    "!ENV [NOT_SET, default]",
+    "!include other.yaml",
+    "!include {urlpath: other.yaml}",
+]
+
+
+@pytest.mark.parametrize("value", UNSAFE_YAML)
+def test_deserialize_yaml_is_safe_by_default(
+    value: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    exceptions = pytest.importorskip("yamling.exceptions")
+    monkeypatch.chdir(tmp_path)
+    tmp_path.joinpath("other.yaml").write_text("text of a file")
+    with pytest.raises(exceptions.ParsingError, match="could not determine a constructor"):
+        serializefilters.deserialize(f"a: {value}", "yaml")
+    template = "{{ text | deserialize('yaml') }}"
+    with pytest.raises(jinjarope.TemplateRenderError):
+        jinjarope.Environment().render_string(template, {"text": f"a: {value}"})
+
+
+def test_deserialize_yaml_inherited_files_are_safe(tmp_path: pathlib.Path):
+    exceptions = pytest.importorskip("yamling.exceptions")
+    parent = tmp_path / "parent.yaml"
+    parent.write_text("a: 1")
+    text = "INHERIT: parent.yaml\nb: 2"
+    result = serializefilters.deserialize(text, "yaml", resolve_inherit=tmp_path)
+    assert result == {"a": 1, "b": 2}
+    parent.write_text("a: !!python/object/apply:os.getcwd []")
+    with pytest.raises(exceptions.ParsingError):
+        serializefilters.deserialize(text, "yaml", resolve_inherit=tmp_path)
+
+
+def test_deserialize_yaml_modes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+    exceptions = pytest.importorskip("yamling.exceptions")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("JINJAROPE_TEST", "value")
+    tmp_path.joinpath("other.yaml").write_text("b: 1")
+    env = jinjarope.Environment()
+    text = "{a: !include other.yaml, e: !ENV JINJAROPE_TEST}"
+    for mode in ("full", "unsafe"):
+        template = f"{{{{ text | deserialize('yaml', mode='{mode}') | dump_json }}}}"
+        assert env.render_string(template, {"text": text}) == '{"a": {"b": 1}, "e": "value"}'
+    call = "!!python/object/apply:os.getcwd []"
+    assert serializefilters.deserialize(call, "yaml", mode="unsafe") == str(tmp_path.resolve())
+    with pytest.raises(exceptions.ParsingError):
+        serializefilters.deserialize(call, "yaml", mode="full")
+    text = "!ENV JINJAROPE_TEST"
+    assert serializefilters.deserialize(text, "yaml", enable_env=True) == "value"
+
+
+def test_deserialize_yaml_options(monkeypatch: pytest.MonkeyPatch):
+    pytest.importorskip("yamling")
+    monkeypatch.setenv("JINJAROPE_TEST", "value")
+    text = "a: '{env:JINJAROPE_TEST}'\nb: 2024-01-01\nc: !var x"
+    result = serializefilters.deserialize(
+        text, "yaml", resolve_env_vars=True, variables={"x": 1}, verify_type=dict[str, Any]
+    )
+    assert result == {"a": "value", "b": DATE, "c": 1}
+
+
+def test_deserialize_yaml_of_serialize():
+    pytest.importorskip("yamling")
+    data = {"a": (1, ("b", [2]), {"c": ()}), "d": {1, 2}, (1, 2): DATE, "n": None}
+    text = serializefilters.serialize(data, "yaml", sort_keys=False)
+    assert serializefilters.deserialize(text, "yaml") == data

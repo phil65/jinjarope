@@ -67,6 +67,18 @@ def test_template_file_loader_yaml(tmp_path: pathlib.Path, name: str):
     assert loader.get_source(None, "page")[0] == "hi"
 
 
+def test_template_file_loader_yaml_mode(tmp_path: pathlib.Path):
+    exceptions = pytest.importorskip("yamling.exceptions")
+    path = tmp_path / "t.yaml"
+    path.write_text("page: !!python/object/apply:os.getcwd []")
+    dct = {"type": "template_file", "path": str(path)}
+    with pytest.raises(exceptions.ParsingError):
+        jinjarope.get_loader_from_json(dct)
+    loader = jinjarope.get_loader_from_json({**dct, "mode": "unsafe"})
+    assert loader
+    assert loader.list_templates() == ["page"]
+
+
 def test_template_file_loader_unknown_format(tmp_path: pathlib.Path):
     path = tmp_path / "t.cfg"
     path.write_text('{"a": "b"}')

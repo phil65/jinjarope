@@ -8,6 +8,7 @@ if TYPE_CHECKING:
 
 
 SerializeFormatStr = Literal["yaml", "json", "ini", "toml"]
+YamlModeStr = Literal["safe", "full", "unsafe"]
 
 
 def serialize(data: Any, fmt: SerializeFormatStr, **kwargs: Any) -> str:
@@ -23,17 +24,60 @@ def serialize(data: Any, fmt: SerializeFormatStr, **kwargs: Any) -> str:
     return dump_universal.dump(data, mode=fmt, **kwargs)
 
 
-def deserialize(data: str, fmt: SerializeFormatStr, **kwargs: Any) -> Any:
-    """Serialize given json-like object to given format.
+def deserialize(
+    data: str,
+    fmt: SerializeFormatStr,
+    *,
+    mode: YamlModeStr = "safe",
+    **kwargs: Any,
+) -> Any:
+    """Deserialize text of the given format.
 
     Args:
         data: The data to deserialize
         fmt: The serialization format
+        mode: How YAML gets loaded. "safe" only creates plain data: tags for Python objects,
+              files (`!include`) and environment variables (`!ENV`) are errors. "full" allows
+              files and environment variables, "unsafe" also calls of any Python function. Only
+              use these two for text of your own. Other formats ignore the option.
         kwargs: Keyword arguments passed to the loader function
     """
     from yamling import load_universal
 
+    if fmt == "yaml":
+        return _load_yaml(data, mode, **kwargs)
     return load_universal.load(data, mode=fmt, **kwargs)
+
+
+def _load_yaml(data: str, mode: YamlModeStr, resolve_env_vars: bool = False, **kwargs: Any) -> Any:
+    """Load YAML text, also files it inherits from, with the given mode."""
+    from yaml import YAMLError
+    from yamling import exceptions, load_universal, yaml_loaders
+
+    # `load_universal.load` always uses the unsafe loader and can't be told otherwise
+    loader: Any = mode
+    if mode == "safe":
+        # `load_yaml` has no option for `!include`
+        refused = {"!include"} if kwargs.get("enable_env") else {"!include", "!ENV"}
+        base: Any = yaml_loaders.LOADERS["safe"]
+
+        class SafeLoader(base):
+            @classmethod
+            def add_constructor(cls, tag: str, constructor: Any) -> None:
+                if tag not in refused:
+                    super().add_constructor(tag, constructor)
+
+        # `serialize` writes this tag
+        SafeLoader.add_constructor(
+            "tag:yaml.org,2002:python/tuple", lambda ld, node: tuple(ld.construct_sequence(node))
+        )
+        loader = SafeLoader
+    try:
+        result = yaml_loaders.load_yaml(data, mode=loader, **kwargs)
+    except YAMLError as e:
+        msg = f"Failed to parse YAML data: {e}"
+        raise exceptions.ParsingError(msg, e) from e
+    return load_universal._resolve_env_vars(result) if resolve_env_vars else result
 
 
 def dig(
