@@ -1,10 +1,11 @@
+import collections
 import datetime as dt
 from typing import Any
 
 import pytest
 
 import jinjarope
-from jinjarope import serializefilters
+from jinjarope import deepmerge, serializefilters
 
 
 DATE = dt.date(2024, 1, 1)
@@ -46,6 +47,39 @@ def test_merge_values_of_types_without_default():
     assert serializefilters.merge({"a": 1}, {"released": DATE}) == {"a": 1, "released": DATE}
     newer = dt.date(2025, 1, 1)
     assert serializefilters.merge({"released": DATE}, {"released": newer}) == {"released": newer}
+
+
+class RaisesWithoutArgument:
+    def __init__(self, value: int = 0) -> None:
+        if not value:
+            raise ValueError(value)
+
+
+def test_merge_does_not_create_objects_for_new_keys():
+    value = RaisesWithoutArgument(1)
+    assert serializefilters.merge({}, {"new": value}) == {"new": value}
+    assert serializefilters.merge({"a": {}}, {"a": {"new": value}}) == {"a": {"new": value}}
+
+
+def test_merge_dict_types():
+    section = collections.OrderedDict(x=1)
+    result = serializefilters.merge({"a": section}, {"a": {"y": 2}})
+    assert result == {"a": {"x": 1, "y": 2}}
+    assert isinstance(result["a"], collections.OrderedDict)
+    assert section == {"x": 1}
+    section = collections.defaultdict(list, x=[1])
+    assert serializefilters.merge({"a": {"x": [0]}}, {"a": section}) == {"a": {"x": [0, 1]}}
+    result = serializefilters.merge({"a": section}, {"a": section})
+    assert result["a"]["x"] == [1, 1]
+    assert result["a"]["new"] == []
+    assert serializefilters.merge(section, {"y": 1}) == {"x": [1], "y": 1}
+
+
+def test_merge_with_own_mergers():
+    mergers = {**deepmerge.DEFAULT_MERGERS, int: lambda _merger, source, target: source + target}
+    source = {"a": 2, "b": {"x": 3, "flag": True}}
+    data = serializefilters.merge({"a": 1, "b": {"flag": True}}, source, mergers=mergers)
+    assert data == {"a": 3, "b": {"x": 3, "flag": True}}
 
 
 def test_merge_does_not_share_new_containers_with_source():

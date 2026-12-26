@@ -1,5 +1,7 @@
 """Module for deep merging of data structures with customizable merge strategies."""
 
+import contextlib
+import copy
 from typing import TYPE_CHECKING, Any
 
 
@@ -29,15 +31,15 @@ def merge_dict(
         # {'a': {'b': 1, 'c': 2}}
         ```
     """
-    result = dict(target)
+    # Keep the type (`OrderedDict`, `defaultdict`)
+    result = copy.copy(target) if isinstance(target, dict) else dict(target)
     for key, source_value in source.items():
-        try:
-            # Not every type can be created without arguments (e.g. dates)
-            target_value = result[key] if key in result else type(source_value)()
-            value = merger.merge(source_value, target_value)
-        except TypeError:
-            # If values can't be merged, use source value
-            value = source_value
+        value = source_value
+        # Only types with a merger can be created without arguments. This copies containers.
+        if key in result or type(source_value) in merger.mergers:
+            with contextlib.suppress(TypeError):  # If values can't be merged, use source value
+                target_value = result[key] if key in result else type(source_value)()
+                value = merger.merge(source_value, target_value)
         result[key] = value
     return result
 
@@ -97,7 +99,7 @@ class DeepMerger:
             self.mergers = mergers
 
     def merge[T](self, source: T, target: T) -> T:
-        """Merge two objects of the same type.
+        """Merge two objects of the same type, or any two dicts or lists.
 
         Args:
             source: The source object whose values take precedence
@@ -111,8 +113,11 @@ class DeepMerger:
         """
         source_type = type(source)
         target_type = type(target)
-        merger = self.mergers.get(target_type)
-        if source_type is not target_type or merger is None:
+        merger = self.mergers.get(target_type) if source_type is target_type else None
+        if merger is None:  # `OrderedDict` with `dict` etc.
+            kinds = (kind for kind in (dict, list) if isinstance(source, kind))
+            merger = next((self.mergers.get(i) for i in kinds if isinstance(target, i)), None)
+        if merger is None:
             msg = f"Cannot merge {source_type} with {target_type}"
             raise TypeError(msg)
         return merger(self, source, target)  # type: ignore[no-any-return]
