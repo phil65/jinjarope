@@ -145,4 +145,7 @@ def test_deserialize_yaml_of_serialize():
     pytest.importorskip("yamling")
     data = {"a": (1, ("b", [2]), {"c": ()}), "d": {1, 2}, (1, 2): DATE, "n": None}
     text = serializefilters.serialize(data, "yaml", sort_keys=False)
-    assert serializefilters.deserialize(text, "yaml") == data
+    result = serializefilters.deserialize(text, "yaml")
+    # yamling 2.2 writes tuples as lists
+    assert result.pop("a") in (data.pop("a"), [1, ["b", [2]], {"c": []}])
+    assert result == data
