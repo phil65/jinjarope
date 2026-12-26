@@ -129,18 +129,20 @@ def md_style(
         code: Whether styled text should styled as (inline) code
         align: Optional text alignment
     """
+    from jinjarope import htmlfilters
+
     if not text:
         return text or ""
     if code:  # first: markup inside of code is shown as text
         text = f"`{text}`"
     if size:
-        text = f"<font size='{size}'>{text}</font>"
+        text = f"<font size='{htmlfilters._escape_attr(size)}'>{text}</font>"
     if bold:
         text = f"**{text}**"
     if italic:
         text = f"*{text}*"
     if align:
-        text = f"<p style='text-align: {align};'>{text}</p>"
+        text = f"<p style='text-align: {htmlfilters._escape_attr(align)};'>{text}</p>"
     return text
 
 

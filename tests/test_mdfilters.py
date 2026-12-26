@@ -123,3 +123,10 @@ def test_md_style_keeps_markup_outside_of_code():
 )
 def test_md_link_tooltip_with_quotes(tooltip: str, title: str):
     assert mdfilters.md_link("Docs", "https://x.y", tooltip) == f"[Docs](https://x.y {title})"
+
+
+def test_md_style_keeps_attribute_values():
+    size, align = "3' id='x", "left' id='x"
+    result = mdfilters.md_style("Text", size=size, align=align)  # ty: ignore[invalid-argument-type]
+    assert "id='x" not in result
+    assert result.count("id=&#x27;x") == 2  # noqa: PLR2004

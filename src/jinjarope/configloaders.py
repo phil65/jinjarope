@@ -93,6 +93,7 @@ class TemplateFileLoader(NestedDictLoader):
         path: str | os.PathLike[str],
         fmt: Literal["toml", "json", "ini", "yaml"] | None = None,
         sub_path: tuple[str, ...] | None = None,
+        mode: serializefilters.YamlModeStr = "safe",
     ) -> None:
         """Constructor.
 
@@ -101,6 +102,8 @@ class TemplateFileLoader(NestedDictLoader):
             fmt: Config file format. If None, try to auto-infer from file extension
             sub_path: An optional tuple of keys describing the "dictionary path" inside
                       the file
+            mode: How YAML files get loaded, see `serializefilters.deserialize`. The default
+                  "safe" refuses `!include`, `!ENV` and tags for Python objects
         """
         from upathtools import to_upath
 
@@ -111,7 +114,7 @@ class TemplateFileLoader(NestedDictLoader):
         if file_fmt not in {"json", "toml", "yaml", "ini"}:
             msg = f"Can't tell the format of {str(path)!r} (pass `fmt`: toml, json, ini or yaml)"
             raise ValueError(msg)
-        mapping = serializefilters.deserialize(text, fmt=file_fmt)  # type: ignore[arg-type]
+        mapping = serializefilters.deserialize(text, fmt=file_fmt, mode=mode)  # type: ignore[arg-type]
         for part in sub_path or []:
             mapping = mapping[part]
         super().__init__(mapping=mapping)
