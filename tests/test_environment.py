@@ -418,3 +418,21 @@ def test_bound_filters_outside_of_templates():
     gc.collect()
     with pytest.raises(ReferenceError, match="doesn't exist any more"):
         render_string("")
+
+
+def test_assign_new_filters_tests_and_globals():
+    env = jinjarope.Environment()
+    assert env.render_string("{{ 'a' | upper }}") == "A"
+    filters = {**env.filters, "shout": lambda text: f"{text}!"}
+    env.filters = filters
+    env.tests = {"even_more": lambda value: value > 1}
+    env.globals = {**env.globals, "name": "x"}
+    template = (
+        "{{ name | shout }} {{ 2 is even_more }} {{ 'shout' in filters }} {{ tests | length }}"
+    )
+    assert env.render_string(template) == "x! True True 1"
+    filters["later"] = str.title
+    assert env.render_string("{{ name | later }}") == "X"
+    env.filters = {}
+    with pytest.raises(jinjarope.TemplateRenderError):
+        env.render_string("{{ name | shout }}")

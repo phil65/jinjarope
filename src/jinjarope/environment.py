@@ -322,9 +322,9 @@ class Environment(envbase.EnvironmentBase):
         native = self._native
         adapt = _weak(self._adapt)
         self._registries = (
-            (self.filters, _Registry(native.add_filter, native.remove_filter, adapt)),
-            (self.tests, _Registry(native.add_test, native.remove_test, adapt)),
-            (self.globals, _Registry(native.add_global, native.remove_global, adapt)),
+            ("filters", _Registry(native.add_filter, native.remove_filter, adapt)),
+            ("tests", _Registry(native.add_test, native.remove_test, adapt)),
+            ("globals", _Registry(native.add_global, native.remove_global, adapt)),
         )
         self.set_undefined(undefined)
         self._install_defaults()
@@ -347,6 +347,9 @@ class Environment(envbase.EnvironmentBase):
             setattr(self._native, name, value)
             self._native.clear_templates()  # compiled with the previous settings
         else:
+            old, globals_ = vars(self).get(name), vars(self).get("globals", {})
+            if name in {"filters", "tests"} and globals_.get(name) is old is not None:
+                globals_[name] = value  # the global of this name
             super().__setattr__(name, value)
 
     def __contains__(self, template: str | os.PathLike[str]) -> bool:
@@ -446,8 +449,8 @@ class Environment(envbase.EnvironmentBase):
         would get a string), so they get passed as render variables as well.
         """
         with self._lock:
-            for current, registry in self._registries:
-                registry.sync(current)
+            for name, registry in self._registries:
+                registry.sync(getattr(self, name))
             return dict(self._registries[2][1].callables)
 
     def _is_escaped(self, template_name: str | None) -> bool:
