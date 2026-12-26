@@ -16,7 +16,7 @@ CFG_CMDS = ["-j", "--jinja-file"]
 OUT_CMDS = ["-o", "--output-file"]
 IN_CMDS = ["-i", "--input-file"]
 UNDEF_CMDS = ["-u", "--undefined"]
-TRIM_CMDS = ["-t", "--trim-blocks"]
+TRIM_CMDS = ["-t", "--trim-blocks/--no-trim-blocks"]
 
 
 cli = t.Typer(

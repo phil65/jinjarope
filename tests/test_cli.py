@@ -61,3 +61,15 @@ def test_wrong_options_give_short_errors(tmp_path):
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize("flag", ["--trim-blocks", "-t", "--no-trim-blocks"])
+def test_trim_blocks_override(tmp_path, flag):
+    template = tmp_path / "trim.jinja"
+    template.write_text("{% if true %}\nhello{% endif %}")
+    config = tmp_path / "config.toml"
+    config.write_text(f"[config]\ntrim_blocks = {str(flag == '--no-trim-blocks').lower()}\n")
+    args = ["-i", str(template), "-j", str(config), flag]
+    result = CliRunner().invoke(cli.cli, args, catch_exceptions=False)
+    assert result.exit_code == 0
+    assert result.output == ("\nhello\n" if flag == "--no-trim-blocks" else "hello\n")
