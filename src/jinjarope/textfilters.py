@@ -6,6 +6,7 @@ import io
 import re
 import tokenize
 from typing import TYPE_CHECKING, Any
+import unicodedata
 
 from jinjarope import utils
 
@@ -237,16 +238,20 @@ def format_filter_signature(
 def slugify(text: str | os.PathLike[str]) -> str:
     """Create a slug for given text.
 
-    Returned text only contains alphanumerical and underscore.
+    Returned text only contains letters and digits (of all scripts), underscores and,
+    except at the start, dots.
 
     Args:
         text: text to get a slug for
     """
-    import re
-
-    text = str(text).lower()
-    text = re.sub("[^0-9a-zA-Z_.]", "_", text)
-    return re.sub("^[^0-9a-zA-Z_#]+", "", text)
+    slug = ""
+    for char in unicodedata.normalize("NFC", str(text).lower()):
+        # Marks such as vowel signs are part of the letter before. The variation selectors
+        # of emojis (invisible) are marks, too.
+        is_mark = unicodedata.category(char) in {"Mn", "Mc"} and char not in "\ufe0e\ufe0f"
+        keep = char.isalnum() or char in "_." or (is_mark and slug[-1:] not in {"", "_", "."})
+        slug += char if keep else "_"
+    return slug.lstrip(".")
 
 
 def dirname_to_title(dirname: str | os.PathLike[str]) -> str:

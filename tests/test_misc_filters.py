@@ -85,5 +85,24 @@ def test_check_output_cache_respects_cwd(tmp_path: pathlib.Path):
     assert envglobals.get_output_from_call(cmd, cwd=dir_b, use_cache=True) == "from-b"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("A b-c/d.E_1", "a_b_c_d.e_1"),
+        ("..a", "a"),
+        ("-a", "_a"),
+        ("", ""),
+        ("日本", "日本"),
+        ("Привет, мир", "привет__мир"),
+        ("Überblick", "überblick"),
+        ("U\u0308berblick", "überblick"),
+        ("हिन्दी में", "हिन्दी_में"),
+        ("\u2764\ufe0f Hi 1\ufe0f\u20e3", "___hi_1__"),
+    ],
+)
+def test_slugify(text: str, expected: str):
+    assert textfilters.slugify(text) == expected
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
