@@ -174,6 +174,19 @@ def _get_signature(
     )
 
 
+def _pop_param(sig: inspect.Signature, fn: Any) -> tuple[inspect.Parameter, inspect.Signature]:
+    """Return the first parameter and the signature without it.
+
+    Always a new signature: `inspect.signature` may return the `__signature__` of a class
+    or function itself.
+    """
+    if not sig.parameters:
+        msg = f"{fn!r} takes no argument for the filtered value"
+        raise ValueError(msg)
+    first, *rest = sig.parameters.values()
+    return first, sig.replace(parameters=rest)
+
+
 @functools.cache
 def format_signature(
     fn: Callable[..., Any],
@@ -192,9 +205,7 @@ def format_signature(
     sig = _get_signature(fn, follow_wrapped=follow_wrapped, eval_str=eval_str)
     if remove_jinja_arg and hasattr(fn, "jinja_pass_arg"):
         # for @pass_xyz decorated functions
-        params = dict(sig._parameters)  # type: ignore[attr-defined]
-        params.pop(next(iter(params)))
-        sig._parameters = params  # type: ignore[attr-defined]
+        _, sig = _pop_param(sig, fn)
     return str(sig)
 
 
@@ -216,12 +227,10 @@ def format_filter_signature(
         eval_str: Un-stringize annotations using eval
     """
     sig = _get_signature(fn, follow_wrapped=follow_wrapped, eval_str=eval_str)
-    params = dict(sig._parameters)  # type: ignore[attr-defined]
     if hasattr(fn, "jinja_pass_arg"):
         # for @pass_xyz decorated functions
-        params.pop(next(iter(params)))
-    first_val = params.pop(next(iter(params)))
-    sig._parameters = params  # type: ignore[attr-defined]
+        _, sig = _pop_param(sig, fn)
+    first_val, sig = _pop_param(sig, fn)
     return f"{first_val} | {filter_name}{sig}"
 
 
