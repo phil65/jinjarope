@@ -107,24 +107,30 @@ class PrefixLoader(BaseLoader):
         self.mapping = dict(mapping)
         self.delimiter = delimiter
 
+    def _iter_loaders(self, template: str) -> Iterator[tuple[BaseLoader, str]]:
+        """Loaders for a template name with the rest of it, longest prefix first."""
+        for prefix in sorted(self.mapping, key=len, reverse=True):
+            start = f"{prefix}{self.delimiter}"
+            if template.startswith(start):
+                yield self.mapping[prefix], template.removeprefix(start)
+
     def get_loader(self, template: str) -> tuple[BaseLoader, str]:
-        try:
-            prefix, local_name = template.split(self.delimiter, 1)
-            loader = self.mapping[prefix]
-        except (ValueError, KeyError) as e:
-            raise engine.TemplateNotFoundError(template) from e
-        return loader, local_name
+        for loader, local_name in self._iter_loaders(template):
+            return loader, local_name
+        raise engine.TemplateNotFoundError(template)
 
     def get_source(
         self,
         environment: Any,
         template: str,
     ) -> tuple[str, str | None, Callable[[], bool] | None]:
-        loader, local_name = self.get_loader(template)
-        try:
-            return loader.get_source(environment, local_name)
-        except engine.TemplateNotFoundError as e:
-            raise engine.TemplateNotFoundError(template) from e
+        error = None
+        for loader, local_name in self._iter_loaders(template):
+            try:
+                return loader.get_source(environment, local_name)
+            except engine.TemplateNotFoundError as e:
+                error = error or e
+        raise engine.TemplateNotFoundError(template) from error
 
     def list_templates(self) -> list[str]:
         found = [

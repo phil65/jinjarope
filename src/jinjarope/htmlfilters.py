@@ -5,6 +5,7 @@ import posixpath
 import re
 import textwrap
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
+import urllib.parse
 
 
 if TYPE_CHECKING:
@@ -410,8 +411,11 @@ def relative_url(url_a: str, url_b: str) -> str:
         url_b: URL B.
 
     Returns:
-        The relative URL to go from A to B.
+        The relative URL to go from A to B. URL B itself if it is on another host.
     """
+    host_a, host_b = (urllib.parse.urlsplit(url)[:2] for url in (url_a, url_b))
+    if host_b[1] and host_a != host_b:
+        return url_b
     parts_a = url_a.split("/")
     if "#" in url_b:
         url_b, anchor = url_b.split("#", 1)

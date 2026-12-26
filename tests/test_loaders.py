@@ -211,5 +211,23 @@ def test_get_loader_for_path_objects(tmp_path: pathlib.Path):
         jinjarope.get_loader("a", "b")
 
 
+def test_prefix_with_delimiter():
+    inner = jinjarope.DictLoader({"x.md": "api"})
+    dct = {"type": "dict", "mapping": {"x.md": "api"}, "prefix": "docs/api"}
+    env = jinjarope.Environment(loader=dct)
+    assert env.list_templates() == ["docs/api/x.md"]
+    assert env.render_template("docs/api/x.md") == "api"
+    assert "docs/api/x.md" in env
+    assert "docs/x.md" not in env
+    docs = jinjarope.DictLoader({"x.md": "docs", "api/y.md": "y", "api/x.md": "hidden"})
+    loader = jinjarope.PrefixLoader({"docs": docs, "docs/api": inner})
+    expected = {"docs/x.md": "docs", "docs/api/x.md": "api", "docs/api/y.md": "y"}
+    assert {name: loader.get_template_source(name) for name in expected} == expected
+    assert set(loader.list_templates()) == set(expected)
+    assert loader.get_loader("docs/api/x.md") == (inner, "x.md")
+    with pytest.raises(jinjarope.TemplateNotFoundError, match="docs/api/z"):
+        loader.get_source(None, "docs/api/z")
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

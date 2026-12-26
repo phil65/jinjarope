@@ -28,6 +28,26 @@ def test_extract_header_section_ignores_code_blocks():
     assert mdfilters.extract_header_section(CODE, "install") is None
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("# A\r\ntext\r\n# B\r\n", "text\r\n"),
+        ("# A #\ntext\n## B ##\n", "text\n## B ##\n"),
+        ("## A  \ntext\n", "text\n"),
+        ("#  A\t##  \r\ntext", "text"),
+        ("# A#\ntext\n", None),
+        ("# A B\ntext\n", None),
+        ("# A", ""),
+    ],
+)
+def test_extract_header_section_header_forms(text: str, expected: str | None):
+    assert mdfilters.extract_header_section(text, "A") == expected
+
+
+def test_extract_header_section_name_with_hash():
+    assert mdfilters.extract_header_section("# C#\ntext", "C#") == "text"
+
+
 def test_shift_header_levels_ignores_code_blocks():
     expected = CODE.replace("# Setup", "## Setup").replace("# Usage\nreal", "## Usage\nreal")
     assert mdfilters.shift_header_levels(CODE, 1) == expected

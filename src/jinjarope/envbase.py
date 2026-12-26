@@ -11,6 +11,8 @@ import time
 from typing import TYPE_CHECKING, Any
 import weakref
 
+import minijinja
+
 import jinjarope
 from jinjarope import engine, envglobals, jinjafile, loaders, utils
 
@@ -62,6 +64,25 @@ class _BoundItem(jinjafile.LazyCallable):
         return f"{type(self).__name__}({self._method()!r})"
 
 
+class _RenderFilter(_BoundItem):
+    """A render method as filter: its result is safe HTML if the environment escaped it."""
+
+    __slots__ = ("_named",)
+
+    def __init__(self, method: Callable[..., Any], *, named: bool = False) -> None:
+        super().__init__(method)
+        self._named = named
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        method: Any = self.__wrapped__
+        result = method(*args, **kwargs)
+        env: EnvironmentBase = method.__self__
+        name = None
+        if self._named:
+            name = args[0] if args else kwargs["template_name"]
+        return minijinja.safe(result) if env._is_escaped(name) else result
+
+
 class EnvironmentBase:
     """Methods shared by the environments of all backends (see `jinjarope.engine`).
 
@@ -96,6 +117,10 @@ class EnvironmentBase:
     def __contains__(self, template: str | os.PathLike[str]) -> bool:
         raise NotImplementedError
 
+    def _is_escaped(self, template_name: str | None) -> bool:
+        """Whether the `autoescape` setting is on for a template (`None`: template strings)."""
+        return False
+
     def _loader_changed(self) -> None:
         """Called after the loader got replaced (backends caching templates)."""
 
@@ -127,9 +152,9 @@ class EnvironmentBase:
     def _get_bound_items(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         """Return the (filters, tests, globals) which belong to this very environment."""
         filters = {
-            "render_template": _BoundItem(self.render_template),
-            "render_string": _BoundItem(self.render_string),
-            "render_file": _BoundItem(self.render_file),
+            "render_template": _RenderFilter(self.render_template, named=True),
+            "render_string": _RenderFilter(self.render_string),
+            "render_file": _RenderFilter(self.render_file),
             "evaluate": _BoundItem(self.evaluate),
         }
         tests = {"template": _BoundItem(self.__contains__)}

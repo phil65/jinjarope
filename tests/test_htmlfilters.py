@@ -41,6 +41,21 @@ def test_ansi2html_extended_colors_are_no_resets(color: str):
     assert result.endswith('<span style="font-weight: bold">bold</span> plain')
 
 
+@pytest.mark.parametrize(
+    ("url_a", "url_b", "expected"),
+    [
+        ("https://a.com/x", "https://b.com/y#z", "https://b.com/y#z"),
+        ("docs/page.md", "https://b.com/y", "https://b.com/y"),
+        ("http://a.com/x", "https://a.com/x", "https://a.com/x"),
+        ("https://a.com/x/z", "https://a.com/y", "../y"),
+        ("docs/page.md", "docs/other.md#z", "other.md#z"),
+        ("docs/page.md", "Note: other.md", "../Note: other.md"),
+    ],
+)
+def test_relative_url(url_a: str, url_b: str, expected: str):
+    assert htmlfilters.relative_url(url_a, url_b) == expected
+
+
 def test_ansi2html_full_reset():
     red, bold = '<span style="color: red">', '<span style="font-weight: bold">'
     assert htmlfilters.ansi2html("\033[31mred\033[0m plain") == f"{red}red</span> plain"
