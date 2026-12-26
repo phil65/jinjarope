@@ -1,9 +1,16 @@
 """Jinja2-compatible filters of `jinjarope.compat` (behaviour of Jinja2's originals)."""
 
+from typing import TYPE_CHECKING
+
+import minijinja
 import pytest
 
 import jinjarope
 from jinjarope import compat
+
+
+if TYPE_CHECKING:
+    import pathlib
 
 
 def test_urlize_escapes_query_string_once():
@@ -67,3 +74,45 @@ def test_xmlattr_valid_keys():
 )
 def test_indent_like_jinja2(args: tuple, expected: str):
     assert compat.do_indent(*args) == expected
+
+
+def _escaped(name: str | None) -> bool:
+    return name is None or name.endswith(".html")
+
+
+@pytest.mark.parametrize(
+    ("template", "expected"),
+    [
+        ("{{ html | indent(2) }}", "<b>&amp;</b>\n  <i>"),
+        ("{{ html | indent(2, first=true, blank=true) }}", "  <b>&amp;</b>\n  <i>"),
+        ("{{ html | center(20) }}", "  <b>&amp;</b>\n<i>  "),
+        ("{{ html | truncate }}", "<b>&amp;</b>\n<i>"),
+        ("{{ html | truncate(4, true, '<', 0) }}", "<b>&lt;"),
+        ("{{ text | indent }}{{ text | center(3) }}{{ text | truncate }}", "&lt; &lt; &lt;"),
+        ("{% macro m() %}{{ caller()|indent }}{% endmacro %}{% call m() %}<{% endcall %}", "<"),
+    ],
+)
+def test_filters_do_not_escape_twice(template: str, expected: str):
+    env = jinjarope.Environment(autoescape=True)
+    html = minijinja.safe("<b>&amp;</b>\n<i>")
+    assert env.render_string(template, html=html, text="<") == expected
+
+
+def test_render_filters_do_not_escape_twice(tmp_path: pathlib.Path):
+    file = tmp_path / "file"
+    file.write_text("<b>{{ x }}")
+    loader = jinjarope.DictLoader({"a.html": "<b>{{ x }}", "a.txt": "<b>{{ x }}"})
+    env = jinjarope.Environment(autoescape=_escaped, loader=loader)
+    for template in (
+        "{{ 'a.html' | render_template(v) }}",
+        "{{ '<b>{{ x }}' | render_string(v) }}",
+        "{{ file | render_file(v) }}",
+    ):
+        result = env.render_string(template, v={"x": "<"}, file=str(file))
+        assert result == "<b>&lt;"
+    # the result of a template without autoescape is no safe HTML
+    result = env.render_string("{{ 'a.txt' | render_template(v) }}", v={"x": "<"})
+    assert minijinja.escape("<b><") == result
+    env = jinjarope.Environment(loader=loader)
+    template = "{% autoescape true %}{{ 'a.txt' | render_template(v) }}{% endautoescape %}"
+    assert env.render_string(template, v={"x": "<"}) == result

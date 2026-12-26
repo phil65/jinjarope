@@ -49,9 +49,14 @@ def do_batch(value: Iterable[Any], linecount: int, fill_with: Any = None) -> lis
     return batches
 
 
+def _keep_safe(value: Any, result: str) -> str:
+    """Mark `result` as safe HTML if the `value` it was made of is."""
+    return minijinja.safe(result) if hasattr(value, "__html__") else result
+
+
 def do_center(value: Any, width: int = 80) -> str:
     """Center the value in a field of a given width."""
-    return str(value).center(width)
+    return _keep_safe(value, str(value).center(width))
 
 
 def do_filesizeformat(value: str | float, binary: bool = False) -> str:
@@ -100,7 +105,7 @@ def do_indent(
         rv = lines.pop(0)
         if lines:
             rv += "\n" + "\n".join(f"{indention}{line}" if line else line for line in lines)
-    return f"{indention}{rv}" if first else rv
+    return _keep_safe(s, f"{indention}{rv}" if first else rv)
 
 
 def do_random(seq: Iterable[Any]) -> Any:
@@ -119,15 +124,17 @@ def do_truncate(
     leeway: int | None = None,
 ) -> str:
     """Truncate a string to `length` characters (matching Jinja2 semantics)."""
-    s = str(s)
+    text = str(s)
     if leeway is None:
         leeway = 5
-    if len(s) <= length + leeway:
-        return s
-    if killwords:
-        return s[: length - len(end)] + end
-    result = s[: length - len(end)].rsplit(" ", 1)[0]
-    return result + end
+    if len(text) <= length + leeway:
+        return _keep_safe(s, text)
+    text = text[: length - len(end)]
+    if not killwords:
+        text = text.rsplit(" ", 1)[0]
+    if hasattr(s, "__html__"):
+        end = str(minijinja.escape(end))
+    return _keep_safe(s, text + end)
 
 
 _URL_RE = re.compile(r"https?://[^\s<>\"']+")

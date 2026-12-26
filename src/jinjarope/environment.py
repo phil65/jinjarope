@@ -314,6 +314,7 @@ class Environment(envbase.EnvironmentBase):
             )
         elif autoescape:
             self._native.auto_escape_callback = lambda _name: True
+        self._autoescape = autoescape
         self.newline_sequence = newline_sequence
         self._check_newline_sequence(newline_sequence)
         self._loader: loaders.BaseLoader | None = loader
@@ -448,6 +449,10 @@ class Environment(envbase.EnvironmentBase):
             for current, registry in self._registries:
                 registry.sync(current)
             return dict(self._registries[2][1].callables)
+
+    def _is_escaped(self, template_name: str | None) -> bool:
+        setting = self._autoescape
+        return bool(setting(template_name) if callable(setting) else setting)
 
     def _loader_changed(self) -> None:
         # minijinja caches loaded templates: a changed loader may resolve names differently
