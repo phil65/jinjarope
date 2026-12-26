@@ -27,7 +27,8 @@ def test_list_arguments_are_passed_as_they_are(arg: str):
 
 
 def test_string_is_a_shell_command_line():
-    assert envglobals.get_output_from_call("echo first && echo second") == "first\nsecond"
+    output = envglobals.get_output_from_call("echo first && echo second")
+    assert output.split() == ["first", "second"]  # cmd.exe prints the space before `&&`
 
 
 def test_empty_call():
