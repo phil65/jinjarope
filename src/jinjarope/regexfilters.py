@@ -78,15 +78,19 @@ def re_search(
     """
     groups = list()
     for arg in args:
-        if arg.startswith("\\g"):
-            if match := re.match(r"\\g<(\S+)>", arg):
-                groups.append(match.group(1))
-        elif arg.startswith("\\"):
-            if match := re.match(r"\\(\d+)", arg):
-                groups.append(int(match.group(1)))
-        else:
-            msg = f"Unknown argument: {arg!r}"
-            raise ValueError(msg)
+        if match := re.fullmatch(r"\\g<([^>]+)>", arg):
+            group = match.group(1)
+            if group.isidentifier():
+                groups.append(group)
+                continue
+            if group.isdecimal():
+                groups.append(int(group))
+                continue
+        elif match := re.fullmatch(r"\\(\d+)", arg):
+            groups.append(int(match.group(1)))
+            continue
+        msg = f"Unknown argument: {arg!r}"
+        raise ValueError(msg)
 
     flags = 0
     if ignorecase:
