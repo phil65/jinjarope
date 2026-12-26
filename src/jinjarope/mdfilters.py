@@ -74,7 +74,9 @@ def extract_header_section(markdown: str, section_name: str) -> str | None:
         markdown: The markdown to extract a section from
         section_name: The header of the section to extract
     """
-    header_pattern = re.compile(f"^(#+) {re.escape(section_name)}$", re.MULTILINE)
+    # After the name: closing #, spaces and the carriage return of a Windows line break
+    name = re.escape(section_name)
+    header_pattern = re.compile(rf"^(#+)[ \t]+{name}(?:[ \t]+#+)?[ \t]*\r?$", re.MULTILINE)
     md = str(markdown or "")
     scan = _hide_code_blocks(md)
     header_match = header_pattern.search(scan)
