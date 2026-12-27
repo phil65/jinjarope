@@ -93,7 +93,7 @@ class StateContext:
 
     @property
     def eval_ctx(self) -> EvalContext:
-        return EvalContext(self.environment)
+        return EvalContext(self.environment, autoescape=bool(self._state.auto_escape))
 
     def get(self, key: str, default: Any = None) -> Any:
         value = self._state.lookup(key)
@@ -115,12 +115,12 @@ class StateContext:
 class EvalContext:
     """Eval context object passed to `pass_eval_context` callables."""
 
-    __slots__ = ("environment",)
-    autoescape = False
+    __slots__ = ("autoescape", "environment")
     volatile = False
 
-    def __init__(self, environment: Environment) -> None:
+    def __init__(self, environment: Environment, autoescape: bool = False) -> None:
         self.environment = environment
+        self.autoescape = autoescape
 
 
 class Template:
@@ -183,7 +183,11 @@ class _PassArgAdapter:
             case _PassArg.CONTEXT:
                 return self.fn(StateContext(state, self._env), *args, **kwargs)
             case _PassArg.EVAL_CONTEXT:
-                return self.fn(EvalContext(self._env), *args, **kwargs)
+                return self.fn(
+                    EvalContext(self._env, autoescape=bool(state.auto_escape)),
+                    *args,
+                    **kwargs,
+                )
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.fn!r})"

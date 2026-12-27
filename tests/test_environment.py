@@ -436,3 +436,51 @@ def test_assign_new_filters_tests_and_globals():
     env.filters = {}
     with pytest.raises(jinjarope.TemplateRenderError):
         env.render_string("{{ name | shout }}")
+
+
+def test_eval_context_autoescape():
+    @jinjarope.pass_eval_context
+    def eval_filter(eval_ctx, value):
+        return f"{value}:{eval_ctx.autoescape}"
+
+    @jinjarope.pass_context
+    def ctx_filter(ctx, value):
+        return f"{value}:{ctx.eval_ctx.autoescape}"
+
+    @jinjarope.pass_eval_context
+    def eval_test(eval_ctx, _value):
+        return eval_ctx.autoescape is True
+
+    @jinjarope.pass_eval_context
+    def eval_global(eval_ctx):
+        return eval_ctx.autoescape
+
+    snippet = "{{ 'f' | ef }}|{{ 'c' | cf }}|{{ 1 is et }}|{{ eg() }}"
+    loader = jinjarope.DictLoader({"a.html": snippet, "b.txt": snippet})
+
+    env_on = jinjarope.Environment(autoescape=True)
+    env_on.filters["ef"] = eval_filter
+    env_on.filters["cf"] = ctx_filter
+    env_on.tests["et"] = eval_test
+    env_on.globals["eg"] = eval_global
+    assert env_on.render_string(snippet) == "f:True|c:True|True|True"
+    assert (
+        env_on.render_string(f"{{% autoescape false %}}{snippet}{{% endautoescape %}}")
+        == "f:False|c:False|False|False"
+    )
+
+    env_cb = jinjarope.Environment(
+        autoescape=lambda name: name is not None and name.endswith(".html"),
+        loader=loader,
+    )
+    env_cb.filters["ef"] = eval_filter
+    env_cb.filters["cf"] = ctx_filter
+    env_cb.tests["et"] = eval_test
+    env_cb.globals["eg"] = eval_global
+    assert env_cb.render_template("a.html") == "f:True|c:True|True|True"
+    assert env_cb.render_template("b.txt") == "f:False|c:False|False|False"
+    assert env_cb.render_string(snippet) == "f:False|c:False|False|False"
+    assert (
+        env_cb.render_string(f"{{% autoescape true %}}{snippet}{{% endautoescape %}}")
+        == "f:True|c:True|True|True"
+    )
