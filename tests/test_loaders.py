@@ -56,6 +56,20 @@ def test_filesystemloader():
     assert repr(loader1)
 
 
+def test_filesystemloader_add_preserves_options(tmp_path: pathlib.Path):
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    (tmp_path / "page").write_text('Café: {% include "menu" %}', encoding="latin-1")
+    (extra / "menu").write_text("thé", encoding="latin-1")
+    loader = jinjarope.FileSystemLoader(tmp_path, encoding="latin-1", followlinks=True)
+    other = jinjarope.FileSystemLoader(extra, encoding="latin-1", followlinks=True)
+    for addition in (extra, other):
+        combined = loader + addition
+        assert combined.encoding == "latin-1"
+        assert combined.followlinks is True
+        assert combined["page"].render() == "Café: thé"
+
+
 def test_choiceloader():
     ld = jinjarope.DictLoader({"path": "content"})
     loader = jinjarope.ChoiceLoader([ld])

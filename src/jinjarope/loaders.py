@@ -338,7 +338,11 @@ class FileSystemLoader(BaseLoader):
         ls: list[str] = (
             [os.fspath(other)] if isinstance(other, str | os.PathLike) else other.searchpath
         )
-        return FileSystemLoader([*self.searchpath, *ls])
+        return FileSystemLoader(
+            [*self.searchpath, *ls],
+            encoding=self.encoding,
+            followlinks=self.followlinks,
+        )
 
     def __bool__(self) -> bool:
         return len(self.searchpath) > 0
