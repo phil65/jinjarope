@@ -137,6 +137,7 @@ class EnvironmentBase:
         for name in DEFAULT_JINJA_FILES:
             self.load_jinja_file(RESOURCES / name)
         self.globals.update(envglobals.ENV_GLOBALS)
+        tree_filter = self.filters.get("get_directory_tree")
         for name, fn in utils.entry_points(group="jinjarope.environment").items():
             # A broken plugin (e.g. an incompatible dependency of another package)
             # must not break every environment: skip it with a warning.
@@ -144,6 +145,12 @@ class EnvironmentBase:
                 fn(self)
             except Exception:
                 logger.warning("jinjarope.environment plugin %r failed", name, exc_info=True)
+        # upathtools (a dependency) registers its own get_directory_tree with different
+        # defaults and bugs; keep jinjarope's documented filter from filters.toml.
+        if tree_filter is not None and getattr(
+            self.filters.get("get_directory_tree"), "__module__", ""
+        ).startswith("upathtools."):
+            self.filters["get_directory_tree"] = tree_filter
         filters, tests, globals_ = self._get_bound_items()
         self.filters.update(filters)
         self.tests.update(tests)
