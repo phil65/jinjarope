@@ -53,6 +53,7 @@ Key differences from Python Jinja2:
 | `"%s" % x` | not supported | `"{}".format(x)`, `format` filter |
 | `{% do expr %}` | only call expressions (`{% do f() %}`) | |
 | namedtuples keep their attributes | converted to sequences (`p.a` undefined) | |
+| `Decimal`, `Fraction` and integers from `2**128` keep their exact value | converted to `float`, also in nested data and before Python filters get them (`Decimal("19.90")` renders as `19.9`) | pass them as text (`str(price)`) |
 | `1 / 0` raises `ZeroDivisionError` | minijinja error (`unable to calculate`) | |
 | `escape`: `&#34;` | `&quot;` | |
 | `pprint`: one line | indented | |
