@@ -118,3 +118,21 @@ def test_linked_directories_are_checked_once(tmp_path: pathlib.Path, monkeypatch
     )
     assert get_directory_tree(tmp_path, max_depth=1).endswith("(empty)")
     assert len(calls) <= len(names) ** 2
+
+
+def test_environment_uses_jinjarope_get_directory_tree(project: pathlib.Path):
+    import jinjarope
+
+    env = jinjarope.Environment()
+    assert not env.filters["get_directory_tree"].__module__.startswith("upathtools.")
+    rendered = env.render_string(
+        "{{ path | get_directory_tree("
+        "include_pattern='.*\\.py$', show_icons=False, show_size=False) }}",
+        path=project,
+    )
+    assert rendered.splitlines()[1:] == [
+        "┣━━  src",
+        "┃   ┗━━  pkg",
+        "┃       ┗━━  main.py",
+        "┗━━  setup.py",
+    ]
